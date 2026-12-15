@@ -1,0 +1,2231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Cotizador Canon</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cotizador">
+<meta name="theme-color" content="#c8102e">
+<script src="exceljs.min.js"></script>
+<script src="data.js"></script>
+<script src="logo.js"></script>
+<script src="templates.js"></script>
+<script src="proforma-excel.js"></script>
+<script src="html2canvas.min.js"></script>
+<script src="jspdf.umd.min.js"></script>
+<style>
+  :root{
+    --canon-red:#c8102e;
+    --canon-dark:#1a1a1a;
+    --bg:#f4f5f7;
+    --panel:#ffffff;
+    --border:#e1e3e8;
+    --text:#1f2430;
+    --muted:#6b7280;
+    --accent-bg:#fff4f5;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);
+    color:var(--text);
+  }
+  .app{max-width:1200px;margin:0 auto;padding:20px;
+    padding-top:max(20px, env(safe-area-inset-top)); padding-left:max(20px, env(safe-area-inset-left));
+    padding-right:max(20px, env(safe-area-inset-right)); padding-bottom:max(20px, env(safe-area-inset-bottom));}
+  @media (max-width:600px){ .app{padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right));} }
+  header.top{
+    display:flex;align-items:center;justify-content:space-between;
+    gap:16px;flex-wrap:wrap;margin-bottom:18px;
+  }
+  header.top h1{font-size:20px;margin:0;color:var(--canon-dark);}
+  header.top .sub{font-size:12.5px;color:var(--muted);margin-top:2px;}
+  .segmented{
+    display:flex;background:#eceef1;border-radius:10px;padding:4px;gap:2px;
+  }
+  .segmented button{
+    border:none;background:transparent;padding:8px 16px;border-radius:8px;
+    font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;
+    transition:all .15s;
+  }
+  .segmented button.active{background:var(--canon-red);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);}
+
+  .layout{display:grid;grid-template-columns:1.05fr 1.6fr;gap:18px;align-items:start;}
+  @media (max-width:900px){.layout{grid-template-columns:1fr;}}
+  .layout > *{min-width:0;}
+  /* ---------- celular ---------- */
+  @media (max-width:600px){
+    header.top h1{font-size:18px;}
+    header.top .sub{display:none;}
+    .segmented{width:100%;} .segmented button{flex:1;}
+    .panel{padding:14px 14px;border-radius:12px;margin-bottom:12px;}
+    .layout{gap:0;}
+    .grid2{grid-template-columns:1fr !important;gap:4px !important;}
+    input[type=text],input[type=date],input[type=number],textarea,select,#buscador{font-size:16px;} /* evita el zoom automático del iPhone */
+    .quote-bar,.catalog-bar{padding:10px 12px;}
+    .quote-bar .actions,.catalog-bar .actions,.toolbar{width:100%;}
+    .quote-bar .actions .btn,.catalog-bar .actions .btn{flex:1 1 auto;}
+    .toolbar .btn{flex:1 1 auto;}
+    .toolbar select{width:100% !important;margin-left:0 !important;}
+    /* productos como tarjetas: descripción arriba; cantidad, precio y total abajo */
+    table.items thead{display:none;}
+    table.items, table.items tbody{display:block;width:100%;}
+    table.items tr{display:grid;grid-template-columns:72px 1fr 1fr 34px;
+      grid-template-areas:"desc desc desc rm" "cod cod cod cod" "cant precio total total";
+      gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--border);align-items:center;}
+    table.items td{border:none !important;padding:0 !important;}
+    table.items td:nth-child(1){grid-area:cod;}
+    table.items td:nth-child(2){grid-area:desc;}
+    table.items td:nth-child(3){grid-area:cant;}
+    table.items td:nth-child(4){grid-area:precio;}
+    table.items td:nth-child(5){grid-area:total;text-align:right;}
+    table.items td:nth-child(6){grid-area:rm;text-align:right;}
+    table.items td:nth-child(3)::before{content:"Cant.";}
+    table.items td:nth-child(4)::before{content:"Precio unit.";}
+    table.items td:nth-child(5)::before{content:"Total";}
+    table.items td:nth-child(3)::before,table.items td:nth-child(4)::before,table.items td:nth-child(5)::before{
+      display:block;font-size:10.5px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-bottom:2px;}
+    table.items td:nth-child(2) input{font-weight:600;}
+    table.items .col-codigo input{width:100%;font-size:13px !important;color:var(--muted);padding:2px 6px;}
+    table.items .col-cant input{width:100%;border-color:var(--border);}
+    table.items .col-precio input{width:100%;text-align:left;border-color:var(--border);}
+    table.items .col-total{font-size:15px;padding-top:0;}
+    .dd-desc{white-space:normal;}
+    .modal{padding:18px 16px;max-height:90vh;overflow-y:auto;}
+    .modal .row2{grid-template-columns:1fr 1fr;}
+    .trow input{width:90px;}
+  }
+
+  .panel{
+    background:var(--panel);border:1px solid var(--border);border-radius:14px;
+    padding:18px 20px;margin-bottom:18px;
+  }
+  .panel h2{
+    font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--canon-red);
+    margin:0 0 14px 0;font-weight:700;
+  }
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
+  label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:3px;font-weight:600;}
+  input[type=text],input[type=date],input[type=number],textarea,select{
+    width:100%;border:1px solid var(--border);border-radius:8px;padding:7px 9px;
+    font-size:13.5px;font-family:inherit;color:var(--text);background:#fff;
+  }
+  input:focus,textarea:focus,select:focus{outline:2px solid #ffd3da;border-color:var(--canon-red);}
+  textarea{resize:vertical;overflow:hidden;line-height:1.45;min-height:70px;font-family:inherit;}
+  .field{margin-bottom:10px;}
+  .field.full{grid-column:1 / -1;}
+
+  .search-wrap{position:relative;margin-bottom:14px;}
+  #buscador{
+    width:100%;padding:12px 14px;font-size:15px;border:2px solid var(--canon-red);
+    border-radius:10px;
+  }
+  #buscador::placeholder{color:#b8bcc4;}
+  .dropdown{
+    position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;
+    border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);
+    max-height:340px;overflow-y:auto;z-index:50;display:none;
+  }
+  .dropdown.show{display:block;}
+  .dd-item{
+    padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f2f4;
+    display:flex;justify-content:space-between;gap:10px;align-items:center;
+  }
+  .dd-item:last-child{border-bottom:none;}
+  .dd-item:hover,.dd-item.sel{background:var(--accent-bg);}
+  .dd-main{min-width:0;}
+  .dd-desc{font-size:13.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .dd-meta{font-size:11.5px;color:var(--muted);}
+  .dd-price{font-size:13.5px;font-weight:700;color:var(--canon-red);white-space:nowrap;}
+  .dd-empty{padding:14px;color:var(--muted);font-size:13px;text-align:center;}
+
+  table.items{width:100%;border-collapse:collapse;font-size:13px;}
+  table.items th{
+    background:#fafafb;color:var(--muted);font-size:10.8px;text-transform:uppercase;
+    letter-spacing:.03em;text-align:left;padding:8px 8px;border-bottom:2px solid var(--border);
+  }
+  table.items td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle;}
+  table.items input{border:1px solid transparent;background:transparent;padding:5px 6px;border-radius:6px;}
+  table.items input:hover{border-color:var(--border);}
+  table.items input:focus{border-color:var(--canon-red);background:#fff;}
+  table.items .col-codigo input{width:95px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;}
+  table.items .col-cant input{width:52px;text-align:center;}
+  table.items .col-precio input{width:88px;text-align:right;}
+  table.items .col-total{font-weight:700;text-align:right;white-space:nowrap;}
+  table.items .col-cat{font-size:10.5px;color:var(--muted);}
+  .rm-btn{
+    border:none;background:transparent;color:#b0b4bc;cursor:pointer;font-size:16px;
+    line-height:1;padding:2px 6px;border-radius:6px;
+  }
+  .rm-btn:hover{color:var(--canon-red);background:#fff0f1;}
+  .empty-rows{padding:26px;text-align:center;color:var(--muted);font-size:13px;}
+
+  .toolbar{display:flex;gap:8px;margin:10px 0 0 0;flex-wrap:wrap;}
+  .btn{
+    border:1px solid var(--border);background:#fff;padding:8px 14px;border-radius:9px;
+    font-size:13px;font-weight:600;cursor:pointer;color:var(--text);
+  }
+  .btn:hover{border-color:#c9ccd3;}
+  .btn.primary{background:var(--canon-red);border-color:var(--canon-red);color:#fff;}
+  .btn.primary:hover{background:#a80d25;}
+  .btn.ghost{color:var(--muted);}
+
+  .totales{margin-top:4px;}
+  .trow{display:flex;justify-content:space-between;padding:7px 0;font-size:13.5px;border-bottom:1px solid var(--border);}
+  .trow:last-child{border-bottom:none;}
+  .trow input{width:110px;text-align:right;}
+  .trow.grand{font-weight:800;font-size:16px;color:var(--canon-red);padding-top:10px;}
+  .trow .lbl{color:var(--muted);font-weight:600;}
+  .trow.grand .lbl{color:var(--canon-dark);}
+
+  .pill{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:20px;background:#eef0f3;color:var(--muted);font-weight:700;letter-spacing:.03em;text-transform:uppercase;margin-left:8px;}
+
+  footer.note{margin-top:4px;font-size:11.5px;color:var(--muted);text-align:center;}
+
+  .catalog-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:12px;
+    font-size:12.5px;
+  }
+  .catalog-bar .status{color:var(--muted);}
+  .catalog-bar .status b{color:var(--text);}
+  .catalog-bar .actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .btn.small{padding:6px 11px;font-size:12px;border-radius:7px;}
+  .modal-backdrop{
+    position:fixed;inset:0;background:rgba(20,20,22,.45);display:none;align-items:center;justify-content:center;z-index:100;
+  }
+  .modal-backdrop.show{display:flex;}
+  .modal{
+    background:#fff;border-radius:14px;padding:22px 24px;max-width:420px;width:92%;box-shadow:0 20px 60px rgba(0,0,0,.25);
+  }
+  .modal h3{margin:0 0 4px 0;font-size:15px;}
+  .modal p{margin:4px 0 14px 0;font-size:12.5px;color:var(--muted);}
+  .modal .field{margin-bottom:10px;}
+  .modal .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .modal .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;}
+
+  /* ---------- barra de la cotización actual ---------- */
+  .quote-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    background:#fff;border:1px solid var(--border);border-left:4px solid var(--canon-red);
+    border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px;
+  }
+  .quote-bar .qb-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .quote-bar .qb-left label{display:inline;margin:0;font-size:12px;}
+  .quote-bar #qNumero{width:150px;font-weight:700;padding:5px 8px;}
+  .qb-rev{font-weight:700;color:var(--canon-dark);background:#eef0f3;border-radius:20px;padding:3px 10px;font-size:12px;}
+  .qb-status{font-size:12px;color:var(--muted);}
+  .qb-status.saved{color:#1a7f37;}
+  .qb-status.dirty{color:#b45309;}
+  .quote-bar .actions{display:flex;gap:6px;flex-wrap:wrap;}
+  .btn.wa{background:#25d366;border-color:#25d366;color:#fff;}
+  .btn.wa:hover{background:#1eb558;}
+  .btn:disabled{opacity:.5;cursor:default;}
+
+  /* ---------- ventanas ---------- */
+  .modal.wide{max-width:760px;max-height:86vh;display:flex;flex-direction:column;}
+  .q-list{overflow-y:auto;margin-top:10px;border-top:1px solid var(--border);}
+  .q-item{padding:10px 4px;border-bottom:1px solid var(--border);}
+  .q-item .q-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
+  .q-item .q-title{font-weight:700;font-size:13.5px;}
+  .q-item .q-meta{font-size:11.5px;color:var(--muted);margin-top:2px;}
+  .q-item .q-total{font-weight:700;color:var(--canon-red);white-space:nowrap;font-size:13.5px;}
+  .q-item .q-actions{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;}
+  .q-badge{display:inline-block;font-size:10px;font-weight:700;text-transform:uppercase;border-radius:10px;padding:1px 7px;margin-left:6px;background:#eef0f3;color:var(--muted);}
+  .q-badge.gob{background:#e8f0fe;color:#1a56b8;}
+  .q-revs{margin:6px 0 0 10px;font-size:12px;color:var(--muted);}
+  .q-revs div{display:flex;gap:8px;align-items:center;padding:2px 0;}
+  .q-empty{padding:24px;text-align:center;color:var(--muted);font-size:13px;}
+  .q-store{font-size:11.5px;color:var(--muted);}
+  .toast{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1f2430;color:#fff;
+    padding:10px 16px;border-radius:10px;font-size:13px;z-index:200;box-shadow:0 8px 24px rgba(0,0,0,.25);
+    opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center;
+  }
+  .toast.show{opacity:1;}
+  .help{font-size:11.5px;color:var(--muted);line-height:1.5;margin:2px 0 10px 0;}
+
+  /* ---------- hoja de impresión / PDF (diseño limpio) ---------- */
+  #printSheet{display:none;}
+  @media print{
+    @page{ size: letter; margin: 10mm; }
+    html,body{background:#fff;}
+    body > *{display:none !important;}
+    #printSheet{display:block !important;}
+  }
+  .ps{width:100%;font-family:Arial,Helvetica,sans-serif;color:#222;font-size:9.5pt;line-height:1.35;}
+  .ps-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;}
+  .ps-logo img{height:34px;display:block;margin-bottom:6px;}
+  .ps-company{font-size:8.3pt;color:#333;line-height:1.5;}
+  .ps-company .name{font-size:11pt;font-weight:700;color:#111;margin-bottom:2px;}
+  .ps-title{text-align:right;}
+  .ps-title .cot{font-size:8.5pt;letter-spacing:.04em;color:#333;}
+  .ps-title .prof{font-size:17pt;font-weight:800;color:#c8102e;letter-spacing:.08em;margin:2px 0;}
+  .ps-title .fecha{font-size:8.8pt;color:#333;}
+  .ps-title .fecha b{color:#111;}
+  .ps-hr{border:none;border-top:2px solid #c8102e;margin:4px 0 10px 0;}
+  .ps-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;margin-bottom:10px;}
+  .ps-h2{font-size:8.6pt;font-weight:700;color:#c8102e;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #e3b4bb;padding-bottom:2px;margin-bottom:5px;}
+  .ps-row{display:flex;font-size:9pt;padding:1.5px 0;}
+  .ps-row .l{width:122px;flex:none;color:#555;font-weight:600;}
+  .ps-row .v{flex:1;color:#111;word-break:break-word;}
+  table.ps-items{width:100%;border-collapse:collapse;margin:6px 0 8px 0;}
+  table.ps-items th{color:#9a9ca3;font-size:8pt;font-weight:600;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em;text-align:left;padding:6px 6px;border-bottom:1px solid #e7e7e9;vertical-align:bottom;}
+  table.ps-items th.num{text-align:right;}
+  table.ps-items td{font-size:9pt;padding:5px 6px;border-bottom:1px solid #e7e7e9;vertical-align:top;}
+  table.ps-items td.num{text-align:right;white-space:nowrap;}
+  .ps-notes{font-size:8.6pt;border-left:3px solid #c8102e;padding:4px 9px;margin:4px 0 12px 0;white-space:pre-wrap;}
+  .ps-notes b{color:#c8102e;}
+  .ps-ship{font-size:8pt;color:#777;margin:2px 0 8px 0;}
+  .ps-bottom{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;align-items:start;}
+  .ps-totals{border:1px solid #e1e3e8;border-radius:4px;padding:8px 12px;}
+  .ps-trow{display:flex;justify-content:space-between;font-size:9pt;padding:2px 0;border-bottom:1px solid #f0f0f2;}
+  .ps-trow:last-child{border-bottom:none;}
+  .ps-trow.grand{font-weight:800;font-size:12pt;color:#c8102e;padding-top:5px;}
+  .ps-sign{margin-top:26px;font-size:9pt;}
+  .ps-sign .line{border-top:1px solid #999;width:260px;margin-top:30px;padding-top:3px;color:#555;}
+  .ps-foot{text-align:center;font-size:7.8pt;color:#9a9ca3;margin-top:16px;border-top:1px solid #eee;padding-top:6px;}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div>
+      <h1>Cotizador · Canon Panamá</h1>
+      <div class="sub">Busca por descripción o código y arma la proforma al instante</div>
+    </div>
+    <div class="segmented" id="tipoSegmented">
+      <button data-tipo="privado" class="active">Cliente Privado</button>
+      <button data-tipo="gobierno">Gobierno</button>
+    </div>
+  </header>
+
+  <div class="quote-bar">
+    <div class="qb-left">
+      <label for="qNumero">Cotización N°</label>
+      <input type="text" id="qNumero" autocomplete="off">
+      <span class="qb-rev" id="qRev">Original</span>
+      <span class="qb-status" id="qStatus">Sin guardar</span>
+    </div>
+    <div class="actions">
+      <button class="btn small" id="btnNueva">+ Nueva</button>
+      <button class="btn small primary" id="btnGuardar">💾 Guardar</button>
+      <button class="btn small" id="btnRevision" title="Archiva la versión guardada y crea la siguiente revisión para modificarla">↻ Nueva revisión</button>
+      <button class="btn small" id="btnMisCot">📂 Mis cotizaciones</button>
+    </div>
+  </div>
+
+  <div class="catalog-bar">
+    <div class="status" id="catalogStatus">Cargando catálogo…</div>
+    <div class="actions">
+      <button class="btn small" id="btnSyncDrive">☁ Sincronizar con Drive</button>
+      <button class="btn small ghost" id="btnDriveCfg" title="Configurar conexión con Google Drive">⚙</button>
+      <button class="btn small" id="btnAddProduct">+ Producto / corregir precio</button>
+      <button class="btn small" id="btnUploadList">⬆ Actualizar lista de precios (.xlsx)</button>
+      <button class="btn small" id="btnExportCatalog">⬇ Exportar catálogo actual (.xlsx)</button>
+      <button class="btn small ghost" id="btnRestoreCatalog" style="display:none;">Restaurar original</button>
+      <input type="file" id="fileCatalog" accept=".xlsx" style="display:none;">
+    </div>
+  </div>
+
+  <div class="search-wrap">
+    <input type="text" id="buscador" placeholder="Escribe parte de la descripción o el código del producto… (ej: EOS R6, CR-N700, cartucho PG-40)" autocomplete="off">
+    <div class="dropdown" id="dropdown"></div>
+  </div>
+
+  <div class="modal-backdrop" id="productModal">
+    <div class="modal">
+      <h3>Agregar o corregir un producto</h3>
+      <p>Si el código ya existe en el catálogo, se actualiza su precio y descripción. Si no existe, se agrega como nuevo.</p>
+      <div class="field"><label>Código</label><input type="text" id="mCodigo"></div>
+      <div class="field"><label>Descripción</label><input type="text" id="mDesc"></div>
+      <div class="row2">
+        <div class="field"><label>Precio Panamá</label><input type="number" step="0.01" id="mPanama"></div>
+        <div class="field"><label>Precio Zona Libre</label><input type="number" step="0.01" id="mZona"></div>
+      </div>
+      <div class="field"><label>Categoría (opcional)</label><input type="text" id="mCategoria"></div>
+      <div class="actions">
+        <button class="btn ghost" id="mCancel">Cancelar</button>
+        <button class="btn primary" id="mSave">Guardar en catálogo</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="quotesModal">
+    <div class="modal wide">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div>
+          <h3>Mis cotizaciones</h3>
+          <div class="q-store" id="qStoreInfo"></div>
+        </div>
+        <button class="btn small ghost" id="qClose">Cerrar</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+        <input type="text" id="qSearch" placeholder="Buscar por cliente, entidad o número…" style="flex:1;min-width:200px;">
+        <button class="btn small" id="btnOpenExcel">📄 Abrir desde un Excel exportado</button>
+        <input type="file" id="fileQuoteExcel" accept=".xlsx" style="display:none;">
+      </div>
+      <div class="q-list" id="qList"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="driveModal">
+    <div class="modal" style="max-width:520px;">
+      <h3>Lista de precios en Google Drive</h3>
+      <p>Edita los precios en tu Hoja de Google y el cotizador los toma de ahí. Si no hay internet, se usa la última lista descargada.</p>
+      <div class="field">
+        <label>Hoja de Google (enlace o ID)</label>
+        <input type="text" id="cfgSheet" placeholder="https://docs.google.com/spreadsheets/d/…">
+        <div class="help"><b>Versión web:</b> se lee de forma privada con tu conector de Google Sheets de Claude.<br>
+        <b>Archivo descargado:</b> la hoja debe estar compartida como <i>"Cualquier persona con el enlace · Lector"</i> (botón Compartir de la hoja). Quien tenga el enlace de la hoja podría ver los precios.</div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);font-weight:500;">
+        <input type="checkbox" id="cfgAuto" style="width:auto;"> Actualizar automáticamente al abrir el cotizador
+      </label>
+      <div class="actions">
+        <button class="btn ghost" id="cfgCancel">Cancelar</button>
+        <button class="btn primary" id="cfgSave">Guardar y sincronizar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="layout">
+    <!-- LEFT COLUMN -->
+    <div>
+      <div class="panel" id="panelCliente">
+        <h2>Datos del Cliente</h2>
+        <div id="camposCliente"></div>
+      </div>
+
+      <div class="panel" id="panelCondiciones">
+        <h2>Condiciones Comerciales</h2>
+        <div id="camposCondiciones"></div>
+      </div>
+
+      <div class="panel" id="panelExtra"></div>
+    </div>
+
+    <!-- RIGHT COLUMN -->
+    <div>
+      <div class="panel">
+        <h2>Productos de la cotización <span class="pill" id="basisPill">Precio Panamá</span></h2>
+        <div style="overflow-x:auto;">
+          <table class="items">
+            <thead>
+              <tr>
+                <th style="width:100px;">Código</th>
+                <th>Descripción</th>
+                <th style="width:60px;">Cant.</th>
+                <th style="width:100px;">Precio Unit.</th>
+                <th style="width:100px;">Total</th>
+                <th style="width:30px;"></th>
+              </tr>
+            </thead>
+            <tbody id="itemsBody"></tbody>
+          </table>
+          <div class="empty-rows" id="emptyMsg">Busca un producto arriba para agregar la primera línea.</div>
+        </div>
+        <div class="toolbar">
+          <button class="btn" id="btnAddManual">+ Línea en blanco</button>
+          <button class="btn ghost" id="btnClear">Vaciar cotización</button>
+          <select id="basisSelect" style="width:auto;margin-left:auto;">
+            <option value="panama">Usar precio: Panamá</option>
+            <option value="zonaLibre">Usar precio: Zona Libre</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Notas / Comentarios para el cliente</h2>
+        <div class="field full" style="margin-bottom:4px;">
+          <textarea id="notasTexto" rows="3" placeholder="Ej: Incluye caja, cable de poder y capacitación de 2 horas al personal. Garantía de 1 año por desperfectos de fábrica…"></textarea>
+        </div>
+        <div style="font-size:11px;color:var(--muted);">Escribe lo que necesites — la nota crece sola y, al exportar, se ajusta automáticamente el espacio en la proforma.</div>
+      </div>
+
+      <div class="panel">
+        <h2>Totales</h2>
+        <div class="totales" id="totalesBox"></div>
+        <div class="toolbar">
+          <button class="btn primary" id="btnExport">⬇ Exportar a Excel</button>
+          <button class="btn" id="btnPrint">🖨 Imprimir / PDF</button>
+          <button class="btn wa" id="btnWhatsApp">💬 Enviar PDF por WhatsApp</button>
+          <select id="waModo" title="Dónde abrir WhatsApp" style="width:auto;font-size:12.5px;">
+            <option value="app">en la app de WhatsApp</option>
+            <option value="web">en WhatsApp Web</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="note" id="footNote">Precios tomados de la lista vigente de Canon Panamá.</footer>
+</div>
+
+<div id="printSheet"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  function normalize(s){
+    return (s||"").toString().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+  }
+
+  // ---------- catalog (original baked-in list, or an override saved locally) ----------
+  var CATALOG_KEY = "canon_catalogo_override_v1";
+  var DATA = [];
+  var DATA_NORM = [];
+  var catalogMeta = { source: "original", updatedAt: null, count: 0 };
+
+  function buildIndex(){
+    DATA_NORM = DATA.map(function(it){
+      return { it: it, n: normalize(it.desc) + " " + normalize(it.codigo) };
+    });
+  }
+
+  function setCatalog(items, meta, persistOverride){
+    DATA = items;
+    buildIndex();
+    catalogMeta = Object.assign({source:"original", updatedAt:null}, meta, {count: items.length});
+    if(persistOverride){
+      try{
+        localStorage.setItem(CATALOG_KEY, JSON.stringify({items: items, meta: catalogMeta}));
+      }catch(e){}
+    }
+    renderCatalogStatus();
+  }
+
+  function restoreOriginalCatalog(){
+    try{ localStorage.removeItem(CATALOG_KEY); }catch(e){}
+    setCatalog((window.PRICE_DATA || []).slice(), {source:"original", updatedAt:null}, false);
+  }
+
+  (function initCatalog(){
+    try{
+      var raw = localStorage.getItem(CATALOG_KEY);
+      if(raw){
+        var parsed = JSON.parse(raw);
+        if(parsed && Array.isArray(parsed.items) && parsed.items.length){
+          setCatalog(parsed.items, parsed.meta || {source:"actualizado"}, false);
+          return;
+        }
+      }
+    }catch(e){}
+    setCatalog((window.PRICE_DATA || []).slice(), {source:"original", updatedAt:null}, false);
+  })();
+
+  function renderCatalogStatus(){
+    var el = document.getElementById("catalogStatus");
+    if(!el) return;
+    var n = catalogMeta.count;
+    if(n === 0){
+      el.innerHTML = "<b>Sin lista de precios todavía.</b> Presiona ☁ Sincronizar con Drive (necesita internet la primera vez).";
+      return;
+    }
+    if(catalogMeta.source === "original"){
+      el.innerHTML = "<b>"+n+"</b> productos · lista de precios incluida";
+    } else if(catalogMeta.source === "drive"){
+      var whenD = catalogMeta.updatedAt ? new Date(catalogMeta.updatedAt).toLocaleString("es-PA") : "";
+      el.innerHTML = "<b>"+n+"</b> productos · ☁ desde Google Drive"+(whenD?" ("+whenD+")":"");
+    } else {
+      var when = catalogMeta.updatedAt ? new Date(catalogMeta.updatedAt).toLocaleString("es-PA") : "";
+      el.innerHTML = "<b>"+n+"</b> productos · catálogo actualizado por ti"+(when?" el "+when:"");
+    }
+  }
+
+  function fmtMoney(n){
+    n = Number(n)||0;
+    var s = Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+    return (n < 0 ? "-" : "") + "B/. " + s;
+  }
+
+  // ---------- lectura común de la lista de precios (Excel, Google Sheets o CSV) ----------
+  function parseMoney(v){
+    if(v === null || v === undefined) return null;
+    if(typeof v === "number") return isNaN(v) ? null : v;
+    var s = String(v).replace(/B\/\./gi,"").replace(/[$\s ,]/g,"");
+    if(s === "") return null;
+    if(s === "-" || s === "–") return 0;
+    if(/^\(\d+(\.\d+)?\)$/.test(s)) return -Number(s.slice(1,-1));
+    return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+  }
+  function cellStr(v){
+    if(v === null || v === undefined) return "";
+    return String(v).trim();
+  }
+  /** rows: arreglo de filas (cada fila un arreglo de celdas A, B, C, D, E...) */
+  function parseRows(rows){
+    var items = [];
+    var currentCat = "";
+    rows.forEach(function(r){
+      if(!r) return;
+      var codigo = cellStr(r[0]);
+      var desc = cellStr(r[1]);
+      var zona = parseMoney(r[2]);
+      var panama = parseMoney(r[3]);
+      if(!codigo) return;
+      if(codigo.toUpperCase() === "CODIGO" || codigo.toUpperCase() === "CÓDIGO") return;
+      if(!desc && zona === null && panama === null){ currentCat = codigo; return; }
+      if(desc && (zona !== null || panama !== null)){
+        var parts = [];
+        for(var c=4;c<10;c++){ var t = cellStr(r[c]); if(t) parts.push(t); }
+        items.push({codigo:codigo, desc:desc, zonaLibre:zona, panama:panama, comentario:parts.join(" | "), categoria:currentCat});
+      }
+    });
+    return items;
+  }
+  function parseCSV(text){
+    var rows = [], row = [], field = "", i = 0, inQ = false;
+    if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    while(i < text.length){
+      var ch = text[i];
+      if(inQ){
+        if(ch === '"'){
+          if(text[i+1] === '"'){ field += '"'; i += 2; continue; }
+          inQ = false; i++; continue;
+        }
+        field += ch; i++; continue;
+      }
+      if(ch === '"'){ inQ = true; i++; continue; }
+      if(ch === ","){ row.push(field); field = ""; i++; continue; }
+      if(ch === "\r"){ i++; continue; }
+      if(ch === "\n"){ row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
+      field += ch; i++;
+    }
+    if(field !== "" || row.length){ row.push(field); rows.push(row); }
+    return rows;
+  }
+
+  var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  function fechaLarga(iso){
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso||"");
+    if(!m) return iso || "";
+    return (+m[3]) + " de " + MESES[+m[2]-1] + " de " + m[1];
+  }
+  var toastTimer = null;
+  function toast(msg, ms){
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, ms || 3200);
+  }
+  var IS_WEB = !!(window.claude && typeof window.claude.use === "function");
+  var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent);
+  function useCap(name){
+    if(!IS_WEB) return Promise.resolve(null);
+    try{ return window.claude.use(name).catch(function(){ return null; }); }
+    catch(e){ return Promise.resolve(null); }
+  }
+  function todayISO(){
+    var d = new Date();
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  }
+
+  var FIELDS = {
+    privado: {
+      cliente: [
+        {k:"cotizadoA", label:"Cotizado a"},
+        {k:"cedulaRuc", label:"Cédula / RUC", dvKey:"cedulaDv"},
+        {k:"contacto", label:"Contacto"},
+        {k:"telefonos", label:"Teléfonos"},
+        {k:"correo", label:"Correo"},
+        {k:"direccion", label:"Dirección", full:true}
+      ],
+      condiciones: [
+        {k:"vendedor", label:"Vendedor", def:"Gabriel Emanuele"},
+        {k:"formaPago", label:"Forma de pago", type:"select", options:["Contado","Crédito","Pago a plazos"], def:"Contado"},
+        {k:"validez", label:"Validez", def:"30 días"},
+        {k:"fecha", label:"Fecha", type:"date", def:todayISO()}
+      ]
+    },
+    gobierno: {
+      cliente: [
+        {k:"entidad", label:"Entidad"},
+        {k:"ruc", label:"RUC", dvKey:"rucDv"},
+        {k:"contacto", label:"Contacto"},
+        {k:"telefono", label:"Teléfono"},
+        {k:"email", label:"E-mail"},
+        {k:"direccion", label:"Dirección", full:true}
+      ],
+      condiciones: [
+        {k:"vendedor", label:"Vendedor", def:"Gabriel Emanuele"},
+        {k:"formaPago", label:"Forma de pago", type:"select", options:["Contado","Crédito"], def:"Crédito"},
+        {k:"validez", label:"Validez", def:"120 días"},
+        {k:"fecha", label:"Fecha", type:"date", def:todayISO()}
+      ],
+      extra: [
+        {k:"marca", label:"Marca", def:"Canon"},
+        {k:"paisOrigen", label:"País de origen", def:"Japón"},
+        {k:"casaProductora", label:"Casa productora", def:"Canon Inc."},
+        {k:"condicionPago", label:"Condición de pago", def:"Crédito"},
+        {k:"garantia", label:"Garantía", def:"1 año por desperfectos de fábrica"},
+        {k:"tiempoEntrega", label:"Tiempo de entrega", def:"Hasta 30 días hábiles"},
+        {k:"lugarEntrega", label:"Lugar de entrega"}
+      ]
+    }
+  };
+
+  var STORAGE_KEY = "canon_cotizador_v1";
+
+  var state = {
+    tipo: "privado",
+    basis: "panama",
+    descuentoModo: "pct",
+    descuentoPct: 0,
+    descuentoMonto: 0,
+    lines: [],
+    notas: "",
+    values: { privado: {}, gobierno: {} },
+    quote: null
+  };
+
+  (function restore(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        var parsed = JSON.parse(raw);
+        state = Object.assign(state, parsed);
+        // compatibilidad con cotizaciones guardadas antes del descuento por %
+        if(state.descuentoModo === undefined){
+          state.descuentoModo = "monto";
+          state.descuentoMonto = Number(parsed.descuento)||0;
+          state.descuentoPct = 0;
+        }
+      }
+    }catch(e){}
+  })();
+  if(!state.quote || !state.quote.id) state.quote = newQuoteMeta();
+
+  function persist(){
+    if(typeof syncNumero === "function") syncNumero();
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){}
+    if(typeof updateQuoteBar === "function") updateQuoteBar();
+  }
+
+  function getVal(tipo, k, def){
+    var v = state.values[tipo] && state.values[tipo][k];
+    return (v===undefined || v===null) ? (def||"") : v;
+  }
+  function setVal(tipo, k, v){
+    if(!state.values[tipo]) state.values[tipo] = {};
+    state.values[tipo][k] = v;
+    persist();
+  }
+
+  // ---------- render client / condiciones / extra fields ----------
+  function renderFieldGroup(container, tipo, defs){
+    container.innerHTML = "";
+    var grid = document.createElement("div");
+    grid.className = "grid2";
+    defs.forEach(function(f){
+      var wrap = document.createElement("div");
+      wrap.className = "field" + (f.full ? " full" : "");
+      var lbl = document.createElement("label");
+      lbl.textContent = f.label;
+      var current = getVal(tipo, f.k, f.def);
+      if(current === "" && f.def !== undefined){ current = f.def; }
+      setVal(tipo, f.k, current); // asegura que el valor mostrado (aunque sea el default) quede guardado
+      var inp;
+      if(f.type === "date"){
+        // Fecha siempre en formato AAAA-MM-DD (igual que el número de cotización)
+        inp = document.createElement("div");
+        inp.style.cssText = "display:flex;gap:6px;align-items:center;position:relative;";
+        var txt = document.createElement("input");
+        txt.type = "text"; txt.value = current; txt.placeholder = "AAAA-MM-DD"; txt.maxLength = 10;
+        txt.inputMode = "numeric"; txt.style.flex = "1";
+        var pick = document.createElement("input");
+        pick.type = "date"; pick.value = current; pick.tabIndex = -1;
+        pick.style.cssText = "position:absolute;right:0;bottom:0;width:36px;height:30px;opacity:0;pointer-events:none;";
+        var cal = document.createElement("button");
+        cal.type = "button"; cal.className = "btn small"; cal.textContent = "📅"; cal.title = "Elegir en el calendario";
+        cal.style.padding = "5px 9px";
+        var ultimaValida = current;
+        function esFechaValida(v){
+          var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if(!m) return false;
+          var d = new Date(+m[1], +m[2]-1, +m[3]);
+          return d.getFullYear() === +m[1] && d.getMonth() === +m[2]-1 && d.getDate() === +m[3];
+        }
+        txt.addEventListener("input", function(){
+          var dg = txt.value.replace(/\D/g, "").slice(0, 8);
+          txt.value = dg.slice(0,4) + (dg.length > 4 ? "-" + dg.slice(4,6) : "") + (dg.length > 6 ? "-" + dg.slice(6,8) : "");
+          if(esFechaValida(txt.value)){ ultimaValida = txt.value; pick.value = txt.value; txt.style.borderColor = ""; setVal(tipo, f.k, txt.value); }
+          else { txt.style.borderColor = "#d97706"; }
+        });
+        txt.addEventListener("blur", function(){ if(!esFechaValida(txt.value)){ txt.value = ultimaValida; txt.style.borderColor = ""; } });
+        cal.addEventListener("click", function(){
+          try{ if(pick.showPicker){ pick.showPicker(); return; } }catch(e){}
+          pick.style.pointerEvents = "auto"; pick.focus(); pick.click();
+        });
+        pick.addEventListener("change", function(){
+          if(esFechaValida(pick.value)){ txt.value = ultimaValida = pick.value; setVal(tipo, f.k, pick.value); }
+          if(!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) pick.style.pointerEvents = "none";
+        });
+        if(window.matchMedia && window.matchMedia("(pointer: coarse)").matches){
+          // en el celular el selector nativo queda encima del botón 📅 (iOS lo abre al tocarlo)
+          pick.style.cssText = "position:absolute;right:0;top:0;width:44px;height:100%;opacity:0.011;pointer-events:auto;";
+        }
+        inp.appendChild(txt); inp.appendChild(cal); inp.appendChild(pick);
+      } else if(f.dvKey){
+        // RUC / cédula con su DV en una casilla aparte (el DV se deja vacío si no aplica)
+        lbl.textContent = f.label + "  ·  DV";
+        inp = document.createElement("div");
+        inp.style.cssText = "display:flex;gap:6px;";
+        var main = document.createElement("input");
+        main.type = "text"; main.value = current; main.style.flex = "1";
+        main.addEventListener("input", function(){ setVal(tipo, f.k, main.value); });
+        var dvCur = getVal(tipo, f.dvKey, "");
+        setVal(tipo, f.dvKey, dvCur);
+        var dv = document.createElement("input");
+        dv.type = "text"; dv.value = dvCur; dv.placeholder = "DV"; dv.maxLength = 4;
+        dv.style.cssText = "width:62px;flex:none;text-align:center;";
+        dv.title = "Dígito verificador";
+        dv.addEventListener("input", function(){ setVal(tipo, f.dvKey, dv.value.trim()); });
+        inp.appendChild(main); inp.appendChild(dv);
+      } else if(f.type === "select"){
+        inp = document.createElement("select");
+        f.options.forEach(function(opt){
+          var o = document.createElement("option");
+          o.value = opt; o.textContent = opt;
+          inp.appendChild(o);
+        });
+        inp.value = current;
+        inp.addEventListener("change", function(){ setVal(tipo, f.k, inp.value); });
+      } else {
+        inp = document.createElement("input");
+        inp.type = f.type || "text";
+        inp.value = current;
+        inp.addEventListener("input", function(){ setVal(tipo, f.k, inp.value); });
+      }
+      wrap.appendChild(lbl);
+      wrap.appendChild(inp);
+      grid.appendChild(wrap);
+    });
+    container.appendChild(grid);
+  }
+
+  function renderExtraPanel(){
+    var panel = document.getElementById("panelExtra");
+    if(state.tipo === "gobierno"){
+      panel.style.display = "";
+      panel.innerHTML = "<h2>Condiciones de la Oferta</h2><div id='camposExtra'></div>";
+      renderFieldGroup(document.getElementById("camposExtra"), "gobierno", FIELDS.gobierno.extra);
+    } else {
+      panel.style.display = "";
+      panel.innerHTML = "<h2>Pago (referencia)</h2><div style='font-size:12.5px;color:var(--muted);line-height:1.6;'>" +
+        "Banistmo · Cta. Corriente 0100865915<br>Banco General · Cta. Corriente 03-72-01-128774-5<br>" +
+        "A nombre de Canon Panama, S.A.</div>";
+    }
+  }
+
+  function renderAllFields(){
+    document.getElementById("camposCliente").innerHTML = "";
+    renderFieldGroup(document.getElementById("camposCliente"), state.tipo, FIELDS[state.tipo].cliente);
+    document.getElementById("camposCondiciones").innerHTML = "";
+    renderFieldGroup(document.getElementById("camposCondiciones"), state.tipo, FIELDS[state.tipo].condiciones);
+    renderExtraPanel();
+  }
+
+  // ---------- search / dropdown ----------
+  var buscador = document.getElementById("buscador");
+  var dropdown = document.getElementById("dropdown");
+  var ddSelIndex = -1;
+  var currentMatches = [];
+
+  function priceOf(item){
+    if(state.basis === "zonaLibre"){
+      return (item.zonaLibre !== null && item.zonaLibre !== undefined && item.zonaLibre > 0) ? item.zonaLibre : item.panama;
+    }
+    return (item.panama !== null && item.panama !== undefined) ? item.panama : item.zonaLibre;
+  }
+
+  function runSearch(q){
+    var nq = normalize(q).trim();
+    if(nq.length < 2){ currentMatches = []; renderDropdown(); return; }
+    var terms = nq.split(/\s+/).filter(Boolean);
+    var out = [];
+    for(var i=0;i<DATA_NORM.length;i++){
+      var rec = DATA_NORM[i];
+      var ok = true;
+      for(var t=0;t<terms.length;t++){
+        if(rec.n.indexOf(terms[t]) === -1){ ok = false; break; }
+      }
+      if(ok){
+        out.push(rec.it);
+        if(out.length >= 30) break;
+      }
+    }
+    currentMatches = out;
+    ddSelIndex = -1;
+    renderDropdown();
+  }
+
+  function renderDropdown(){
+    dropdown.innerHTML = "";
+    if(currentMatches.length === 0){
+      if(normalize(buscador.value).trim().length >= 2){
+        dropdown.innerHTML = "<div class='dd-empty'>Sin resultados para esa descripción o código.</div>";
+        dropdown.classList.add("show");
+      } else {
+        dropdown.classList.remove("show");
+      }
+      return;
+    }
+    currentMatches.forEach(function(item, idx){
+      var row = document.createElement("div");
+      row.className = "dd-item" + (idx === ddSelIndex ? " sel" : "");
+      row.innerHTML =
+        "<div class='dd-main'><div class='dd-desc'>"+escapeHtml(item.desc)+"</div>" +
+        "<div class='dd-meta'>"+escapeHtml(item.codigo)+(item.categoria ? " · "+escapeHtml(item.categoria) : "")+"</div></div>" +
+        "<div class='dd-price'>"+fmtMoney(priceOf(item))+"</div>";
+      row.addEventListener("mousedown", function(e){
+        e.preventDefault();
+        addLine(item);
+        buscador.value = "";
+        currentMatches = [];
+        renderDropdown();
+        buscador.focus();
+      });
+      dropdown.appendChild(row);
+    });
+    dropdown.classList.add("show");
+  }
+
+  function escapeHtml(s){
+    return (s||"").toString().replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  var searchTimer = null;
+  buscador.addEventListener("input", function(){
+    clearTimeout(searchTimer);
+    var v = buscador.value;
+    searchTimer = setTimeout(function(){ runSearch(v); }, 120);
+  });
+  buscador.addEventListener("keydown", function(e){
+    if(!dropdown.classList.contains("show")) return;
+    if(e.key === "ArrowDown"){ e.preventDefault(); ddSelIndex = Math.min(ddSelIndex+1, currentMatches.length-1); renderDropdown(); }
+    else if(e.key === "ArrowUp"){ e.preventDefault(); ddSelIndex = Math.max(ddSelIndex-1, 0); renderDropdown(); }
+    else if(e.key === "Enter"){
+      e.preventDefault();
+      if(ddSelIndex >= 0 && currentMatches[ddSelIndex]){
+        addLine(currentMatches[ddSelIndex]);
+        buscador.value = ""; currentMatches = []; renderDropdown();
+      }
+    } else if(e.key === "Escape"){
+      currentMatches = []; renderDropdown();
+    }
+  });
+  document.addEventListener("click", function(e){
+    if(!dropdown.contains(e.target) && e.target !== buscador){
+      dropdown.classList.remove("show");
+    }
+  });
+
+  // ---------- lines ----------
+  function addLine(item){
+    state.lines.push({
+      codigo: item.codigo,
+      desc: item.desc,
+      cant: 1,
+      precio: Number(priceOf(item)) || 0,
+      categoria: item.categoria || ""
+    });
+    persist();
+    renderLines();
+  }
+  function addManualLine(){
+    state.lines.push({codigo:"", desc:"", cant:1, precio:0, categoria:""});
+    persist();
+    renderLines();
+  }
+  function removeLine(idx){
+    state.lines.splice(idx,1);
+    persist();
+    renderLines();
+  }
+
+  var itemsBody = document.getElementById("itemsBody");
+  var emptyMsg = document.getElementById("emptyMsg");
+
+  function renderLines(){
+    itemsBody.innerHTML = "";
+    emptyMsg.style.display = state.lines.length === 0 ? "" : "none";
+    state.lines.forEach(function(line, idx){
+      var tr = document.createElement("tr");
+
+      var tdCod = document.createElement("td"); tdCod.className="col-codigo";
+      var inCod = document.createElement("input"); inCod.value = line.codigo;
+      inCod.addEventListener("input", function(){ line.codigo = inCod.value; persist(); });
+      tdCod.appendChild(inCod);
+
+      var tdDesc = document.createElement("td");
+      var inDesc = document.createElement("input"); inDesc.value = line.desc; inDesc.style.width="100%";
+      inDesc.addEventListener("input", function(){ line.desc = inDesc.value; persist(); });
+      tdDesc.appendChild(inDesc);
+      if(line.categoria){
+        var cat = document.createElement("div"); cat.className="col-cat"; cat.textContent = line.categoria;
+        tdDesc.appendChild(cat);
+      }
+
+      var tdCant = document.createElement("td"); tdCant.className="col-cant";
+      var inCant = document.createElement("input"); inCant.type="number"; inCant.min="0"; inCant.value = line.cant;
+      inCant.addEventListener("input", function(){ line.cant = Number(inCant.value)||0; persist(); renderTotalsAndLineTotal(tr, line); });
+      tdCant.appendChild(inCant);
+
+      var tdPrecio = document.createElement("td"); tdPrecio.className="col-precio";
+      var inPrecio = document.createElement("input"); inPrecio.type="number"; inPrecio.step="0.01"; inPrecio.value = line.precio;
+      inPrecio.addEventListener("input", function(){ line.precio = Number(inPrecio.value)||0; persist(); renderTotalsAndLineTotal(tr, line); });
+      tdPrecio.appendChild(inPrecio);
+
+      var tdTotal = document.createElement("td"); tdTotal.className="col-total";
+      tdTotal.textContent = fmtMoney(line.cant * line.precio);
+
+      var tdRm = document.createElement("td");
+      var btnRm = document.createElement("button"); btnRm.className="rm-btn"; btnRm.innerHTML="&times;"; btnRm.title="Quitar línea";
+      btnRm.addEventListener("click", function(){ removeLine(idx); });
+      tdRm.appendChild(btnRm);
+
+      tr.appendChild(tdCod); tr.appendChild(tdDesc); tr.appendChild(tdCant);
+      tr.appendChild(tdPrecio); tr.appendChild(tdTotal); tr.appendChild(tdRm);
+      itemsBody.appendChild(tr);
+    });
+    renderTotales();
+  }
+
+  function renderTotalsAndLineTotal(tr, line){
+    var cell = tr.querySelector(".col-total");
+    if(cell) cell.textContent = fmtMoney(line.cant * line.precio);
+    renderTotales();
+  }
+
+  // ---------- totales ----------
+  var totalesBox = document.getElementById("totalesBox");
+  function computeTotals(){
+    var subtotal = state.lines.reduce(function(s,l){ return s + (Number(l.cant)||0)*(Number(l.precio)||0); }, 0);
+    var descuento;
+    if(state.descuentoModo === "pct"){
+      descuento = subtotal * (Number(state.descuentoPct)||0) / 100;
+    } else {
+      descuento = Number(state.descuentoMonto)||0;
+    }
+    descuento = Math.round(descuento * 100) / 100;
+    var sub2 = Math.max(0, subtotal - descuento);
+    var itbms = sub2 * 0.07;
+    var total = sub2 + itbms;
+    return {subtotal:subtotal, descuento:descuento, sub2:sub2, itbms:itbms, total:total};
+  }
+  var totalsRefs = {};
+
+  function renderTotales(){
+    var t = computeTotals();
+    totalesBox.innerHTML = "";
+    totalsRefs = {};
+
+    function row(key, label, value, opts){
+      opts = opts || {};
+      var r = document.createElement("div");
+      r.className = "trow" + (opts.grand ? " grand" : "");
+      var l = document.createElement("div"); l.className="lbl"; l.textContent = label;
+      r.appendChild(l);
+      var v = document.createElement("div"); v.textContent = fmtMoney(value);
+      r.appendChild(v);
+      totalesBox.appendChild(r);
+      if(key) totalsRefs[key] = v;
+    }
+    row(null, "Sub-Total", t.subtotal);
+
+    // --- fila de Descuento: modo % o $, con el monto calculado siempre visible ---
+    var dr = document.createElement("div");
+    dr.className = "trow";
+    dr.style.alignItems = "center";
+    dr.style.gap = "6px";
+    var dLbl = document.createElement("div"); dLbl.className="lbl"; dLbl.textContent = "Descuento";
+    var dControls = document.createElement("div");
+    dControls.style.display = "flex"; dControls.style.alignItems = "center"; dControls.style.gap = "6px";
+
+    var dModo = document.createElement("select");
+    dModo.style.width = "56px"; dModo.style.padding = "4px 2px"; dModo.style.fontSize="12px";
+    ["pct","monto"].forEach(function(m){
+      var o = document.createElement("option"); o.value = m; o.textContent = m === "pct" ? "%" : "$";
+      dModo.appendChild(o);
+    });
+    dModo.value = state.descuentoModo;
+
+    var dValor = document.createElement("input");
+    dValor.type = "number"; dValor.step = "0.01"; dValor.min = "0";
+    dValor.style.width = "72px";
+    dValor.value = state.descuentoModo === "pct" ? state.descuentoPct : state.descuentoMonto;
+
+    var dCalc = document.createElement("div");
+    dCalc.style.cssText = "font-size:11.5px;color:var(--muted);min-width:66px;text-align:right;";
+    function updateCalcLabel(){
+      dCalc.textContent = state.descuentoModo === "pct" ? ("("+fmtMoney(computeTotals().descuento)+")") : "";
+    }
+    updateCalcLabel();
+
+    dModo.addEventListener("change", function(){
+      state.descuentoModo = dModo.value;
+      dValor.value = state.descuentoModo === "pct" ? state.descuentoPct : state.descuentoMonto;
+      persist();
+      renderTotales();
+    });
+    dValor.addEventListener("input", function(){
+      var n = Number(dValor.value)||0;
+      if(state.descuentoModo === "pct"){ state.descuentoPct = n; } else { state.descuentoMonto = n; }
+      persist();
+      updateCalcLabel();
+      renderTotalesSummaryOnly();
+    });
+
+    dControls.appendChild(dModo);
+    dControls.appendChild(dValor);
+    dControls.appendChild(dCalc);
+    dr.appendChild(dLbl);
+    dr.appendChild(dControls);
+    totalesBox.appendChild(dr);
+    totalsRefs.descCalc = dCalc;
+
+    row("sub2", "Sub-Total", t.sub2);
+    row("itbms", "ITBMS 7%", t.itbms);
+    row("total", state.tipo === "gobierno" ? "GRAN TOTAL" : "NETO TOTAL", t.total, {grand:true});
+  }
+
+  // Recalcula solo las filas de resultado (sin reconstruir el control de descuento,
+  // para no perder el foco mientras el usuario escribe el porcentaje o el monto).
+  function renderTotalesSummaryOnly(){
+    var t = computeTotals();
+    if(!totalsRefs.sub2){ renderTotales(); return; }
+    totalsRefs.sub2.textContent = fmtMoney(t.sub2);
+    totalsRefs.itbms.textContent = fmtMoney(t.itbms);
+    totalsRefs.total.textContent = fmtMoney(t.total);
+    if(totalsRefs.descCalc){
+      totalsRefs.descCalc.textContent = state.descuentoModo === "pct" ? ("("+fmtMoney(t.descuento)+")") : "";
+    }
+  }
+
+  // ---------- tipo switch ----------
+  var segButtons = document.querySelectorAll("#tipoSegmented button");
+  segButtons.forEach(function(btn){
+    btn.addEventListener("click", function(){
+      segButtons.forEach(function(b){ b.classList.remove("active"); });
+      btn.classList.add("active");
+      var fechaActual = fechaCotizacion();
+      state.tipo = btn.getAttribute("data-tipo");
+      if(!state.values[state.tipo]) state.values[state.tipo] = {};
+      state.values[state.tipo].fecha = fechaActual;
+      persist();
+      renderAllFields();
+      renderTotales();
+    });
+  });
+
+  var basisSelect = document.getElementById("basisSelect");
+  basisSelect.value = state.basis;
+  document.getElementById("basisPill").textContent = state.basis === "zonaLibre" ? "Precio Zona Libre" : "Precio Panamá";
+  basisSelect.addEventListener("change", function(){
+    state.basis = basisSelect.value;
+    document.getElementById("basisPill").textContent = state.basis === "zonaLibre" ? "Precio Zona Libre" : "Precio Panamá";
+    persist();
+  });
+
+  var notasTexto = document.getElementById("notasTexto");
+  function autoGrow(el){ el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; }
+  notasTexto.value = state.notas || "";
+  requestAnimationFrame(function(){ autoGrow(notasTexto); });
+  notasTexto.addEventListener("input", function(){
+    state.notas = notasTexto.value;
+    persist();
+    autoGrow(notasTexto);
+  });
+
+  document.getElementById("btnAddManual").addEventListener("click", addManualLine);
+  document.getElementById("btnClear").addEventListener("click", function(){
+    if(state.lines.length && !confirm("¿Vaciar todas las líneas de la cotización?")) return;
+    state.lines = [];
+    persist();
+    renderLines();
+  });
+  // ---------- nombre del archivo (PDF / Excel) a partir del cliente ----------
+  function clienteActual(){
+    var vals = state.values[state.tipo] || {};
+    return (state.tipo === "gobierno" ? vals.entidad : vals.cotizadoA) || "";
+  }
+  // Nombre del archivo: C-2026-12-P-001_NombreCliente (y -R1, -R2… en las revisiones)
+  function nombreArchivo(){
+    var num = (state.quote.numero || "Cotizacion") + (state.quote.rev ? "-R" + state.quote.rev : "");
+    var cli = clienteActual().normalize("NFD").replace(/[̀-ͯ]/g, "")
+      .replace(/[.'´`]+/g, "").replace(/[\\\/:*?"<>|,;]+/g, " ").trim().replace(/\s+/g, "_");
+    return cli ? num + "_" + cli : num;
+  }
+
+  function buildPrintSheet(){
+    var tipo = state.tipo;
+    function v(k, def){ var val = getVal(tipo, k, def); return (val !== undefined && val !== null && val !== "") ? String(val) : (def || ""); }
+    function row(l, val){ return '<div class="ps-row"><div class="l">'+l+'</div><div class="v">'+escapeHtml(val)+'</div></div>'; }
+    var t = computeTotals();
+    var logo = window.CANON_LOGO_B64 ? ('<img src="data:image/png;base64,'+window.CANON_LOGO_B64+'" alt="Canon">') : "";
+
+    var clienteHtml, condHtml, leftBottomHtml, signLabel, footerExtra = "";
+    if(tipo === "privado"){
+      clienteHtml = row("Cotizado a", v("cotizadoA")) + row("Cédula / RUC", rucConDv("privado")) + row("Contacto", v("contacto")) +
+                    row("Teléfonos", v("telefonos")) + row("Correo", v("correo")) + row("Dirección", v("direccion"));
+      condHtml = row("Vendedor", v("vendedor","Gabriel Emanuele")) + row("Forma de pago", v("formaPago","Contado")) + row("Validez", v("validez","30 días"));
+      leftBottomHtml = '<div class="ps-h2">Pagos por ACH o tarjeta de crédito</div>' +
+        row("Banistmo", "Cta. Corriente 0100865915") +
+        row("Banco General", "Cta. Corriente 03-72-01-128774-5") +
+        row("A nombre de", "Canon Panama, S.A.");
+      signLabel = "Aprobación del cliente (firma y sello)";
+    } else {
+      clienteHtml = row("Entidad", v("entidad")) + row("RUC", rucConDv("gobierno")) + row("Contacto", v("contacto")) +
+                    row("Teléfono", v("telefono")) + row("E-mail", v("email")) + row("Dirección", v("direccion"));
+      condHtml = row("Vendedor", v("vendedor","Gabriel Emanuele")) + row("Forma de pago", v("formaPago","Crédito")) + row("Validez", v("validez","120 días"));
+      leftBottomHtml = '<div class="ps-h2">Condiciones de la oferta</div>' +
+        row("Marca", v("marca","Canon")) + row("País de origen", v("paisOrigen","Japón")) + row("Casa productora", v("casaProductora","Canon Inc.")) +
+        row("Condición de pago", v("condicionPago")) + row("Garantía", v("garantia")) + row("Tiempo de entrega", v("tiempoEntrega")) +
+        row("Lugar de entrega", v("lugarEntrega"));
+      signLabel = "Cliente aceptando (firma y sello)";
+      footerExtra = "Vendedor: " + escapeHtml(v("vendedor","Gabriel Emanuele")) + " · Celular: 6672-2067 · gemanuele@canon.com.pa";
+    }
+
+    var lines = state.lines.filter(function(l){ return l.codigo || l.desc || Number(l.precio); });
+    var itemsHtml = lines.map(function(l){
+      var cant = Number(l.cant)||0, precio = Number(l.precio)||0;
+      return '<tr><td>'+escapeHtml(l.codigo)+'</td><td>'+escapeHtml(l.desc)+'</td>'+
+        '<td class="num">'+cant+'</td><td class="num">'+fmtMoney(precio)+'</td><td class="num">'+fmtMoney(cant*precio)+'</td></tr>';
+    }).join("");
+    if(!itemsHtml) itemsHtml = '<tr><td colspan="5" style="text-align:center;color:#aaa;padding:14px;">Sin productos agregados</td></tr>';
+
+    var notasTxt = (state.notas || "").trim();
+    var notesHtml = notasTxt ? '<div class="ps-notes"><b>Notas: </b>'+escapeHtml(notasTxt)+'</div>' : "";
+    var shipHtml = tipo === "privado" ? '<div class="ps-ship">* Costo de envío $5.35 por compras menores de $100.00</div>' : "";
+    var numTxt = (state.quote.numero || "") + (state.quote.rev ? " · Rev. " + state.quote.rev : "");
+
+    var html =
+      '<div class="ps">' +
+        '<div class="ps-top">' +
+          '<div class="ps-logo">' + logo +
+            '<div class="ps-company"><div class="name">Canon Panamá, S.A.</div>' +
+            'R.U.C. 0655-128-131705 &nbsp;D.V. 00<br>' +
+            'Ave. Ricardo J. Alfaro, Condado Business Center, Torre 200<br>' +
+            'Tel: 6672-2067 · 279-8900 &nbsp;|&nbsp; gemanuele@canon.com.pa</div>' +
+          '</div>' +
+          '<div class="ps-title">' +
+            '<div class="cot">COTIZACIÓN</div>' +
+            '<div class="prof">P R O F O R M A</div>' +
+            '<div class="fecha">Fecha: <b>'+escapeHtml(v("fecha"))+'</b></div>' +
+            '<div class="fecha">N°: <b>'+escapeHtml(numTxt)+'</b></div>' +
+          '</div>' +
+        '</div>' +
+        '<hr class="ps-hr">' +
+        '<div class="ps-cols">' +
+          '<div><div class="ps-h2">Datos del cliente</div>'+clienteHtml+'</div>' +
+          '<div><div class="ps-h2">Condiciones comerciales</div>'+condHtml+'</div>' +
+        '</div>' +
+        '<table class="ps-items"><thead><tr>' +
+          '<th style="width:90px;">Código</th><th>Descripción del producto</th>' +
+          '<th class="num" style="width:45px;">Cant.</th><th class="num" style="width:95px;">Precio Unit.</th><th class="num" style="width:90px;">Total</th>' +
+        '</tr></thead><tbody>'+itemsHtml+'</tbody></table>' +
+        shipHtml + notesHtml +
+        '<div class="ps-bottom">' +
+          '<div>'+leftBottomHtml+'</div>' +
+          '<div class="ps-totals">' +
+            '<div class="ps-trow"><div>Sub-Total</div><div>'+fmtMoney(t.subtotal)+'</div></div>' +
+            '<div class="ps-trow"><div>Descuento</div><div>'+fmtMoney(t.descuento)+'</div></div>' +
+            '<div class="ps-trow"><div>Sub-Total</div><div>'+fmtMoney(t.sub2)+'</div></div>' +
+            '<div class="ps-trow"><div>ITBMS 7%</div><div>'+fmtMoney(t.itbms)+'</div></div>' +
+            '<div class="ps-trow grand"><div>'+(tipo === "gobierno" ? "GRAN TOTAL" : "NETO TOTAL")+'</div><div>'+fmtMoney(t.total)+'</div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ps-sign"><div class="line">'+signLabel+'</div></div>' +
+        '<div class="ps-foot">'+(footerExtra ? footerExtra+' &nbsp;·&nbsp; ' : '')+'Proforma de Cotización · Canon Panamá, S.A.</div>' +
+      '</div>';
+
+    var sheet = document.getElementById("printSheet");
+    sheet.innerHTML = html;
+
+    // Ajuste a UNA hoja carta: se mide a ancho de impresión y se reduce si hace falta.
+    var ps = sheet.querySelector(".ps");
+    sheet.style.cssText = "display:block;position:absolute;left:-10000px;top:0;width:740px;visibility:hidden;";
+    var h = ps.offsetHeight;
+    sheet.style.cssText = "";
+    var maxH = 880;
+    ps.style.zoom = h > maxH ? String(Math.floor(maxH / h * 100) / 100) : "";
+  }
+
+  var tituloOriginal = document.title;
+  window.addEventListener("afterprint", function(){ document.title = tituloOriginal; });
+  document.getElementById("btnPrint").addEventListener("click", function(){
+    if(IS_MOBILE && !IS_WEB){
+      var b = this, t0 = b.textContent;
+      b.disabled = true; b.textContent = "Preparando PDF…";
+      autoGuardar().then(generarPdfBlob).then(function(blob){
+        return offerDownload(nombreArchivo() + ".pdf", blob);
+      }).catch(function(err){
+        alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
+      }).finally(function(){ b.disabled = false; b.textContent = t0; });
+      return;
+    }
+    autoGuardar().finally(function(){
+      buildPrintSheet();
+      // El navegador usa el título de la página como nombre sugerido del PDF.
+      document.title = nombreArchivo();
+      setTimeout(function(){
+        window.print();
+        setTimeout(function(){ document.title = tituloOriginal; }, 1500);
+      }, 80);
+    });
+  });
+
+  // ---------- catalog: upload updated price list ----------
+  function cellText(cell){
+    if(!cell) return "";
+    var v = cell.value;
+    if(v===null || v===undefined) return "";
+    if(typeof v === "object"){
+      if(v.richText) return v.richText.map(function(t){return t.text;}).join("");
+      if(v.result!==undefined) return cellText({value:v.result});
+      if(v.text!==undefined) return String(v.text);
+      return "";
+    }
+    return String(v).trim();
+  }
+  function cellNum(cell){
+    if(!cell) return null;
+    var v = cell.value;
+    if(v===null || v===undefined) return null;
+    if(typeof v === "object"){
+      if(v.result!==undefined) v = v.result;
+      else return null;
+    }
+    var n = Number(v);
+    return isNaN(n) ? null : n;
+  }
+
+  async function parsePriceListFile(file){
+    var buf = await file.arrayBuffer();
+    var wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    var ws = wb.worksheets[0];
+    var rows = [];
+    ws.eachRow({includeEmpty:false}, function(row){
+      var r = [];
+      for(var c=1;c<=10;c++){
+        var cell = row.getCell(c);
+        var n = cellNum(cell);
+        r.push((c === 3 || c === 4) && n !== null ? n : cellText(cell));
+      }
+      rows.push(r);
+    });
+    return parseRows(rows);
+  }
+
+  document.getElementById("btnUploadList").addEventListener("click", function(){
+    document.getElementById("fileCatalog").click();
+  });
+  document.getElementById("fileCatalog").addEventListener("change", function(e){
+    var file = e.target.files && e.target.files[0];
+    if(!file) return;
+    parsePriceListFile(file).then(function(items){
+      if(!items.length){
+        alert("No se encontraron productos con precio en ese archivo. Revisa que tenga las columnas CÓDIGO, DESCRIPCIÓN, ZONA LIBRE, PANAMÁ.");
+        return;
+      }
+      setCatalog(items, {source:"actualizado", updatedAt: new Date().toISOString()}, true);
+      alert("Catálogo actualizado: " + items.length + " productos cargados.");
+    }).catch(function(err){
+      alert("No se pudo leer ese archivo Excel: " + (err && err.message ? err.message : err));
+    }).finally(function(){
+      e.target.value = "";
+    });
+  });
+  document.getElementById("btnRestoreCatalog").addEventListener("click", function(){
+    if(!confirm("¿Restaurar el catálogo a la lista de precios original? Se perderán tus actualizaciones manuales.")) return;
+    restoreOriginalCatalog();
+  });
+
+  // ---------- catalog: add / correct a single product ----------
+  var productModal = document.getElementById("productModal");
+  document.getElementById("btnAddProduct").addEventListener("click", function(){
+    document.getElementById("mCodigo").value = "";
+    document.getElementById("mDesc").value = "";
+    document.getElementById("mPanama").value = "";
+    document.getElementById("mZona").value = "";
+    document.getElementById("mCategoria").value = "";
+    productModal.classList.add("show");
+    document.getElementById("mCodigo").focus();
+  });
+  document.getElementById("mCancel").addEventListener("click", function(){ productModal.classList.remove("show"); });
+  productModal.addEventListener("mousedown", function(e){ if(e.target === productModal) productModal.classList.remove("show"); });
+  document.getElementById("mSave").addEventListener("click", function(){
+    var codigo = document.getElementById("mCodigo").value.trim();
+    var desc = document.getElementById("mDesc").value.trim();
+    var panama = document.getElementById("mPanama").value;
+    var zona = document.getElementById("mZona").value;
+    var categoria = document.getElementById("mCategoria").value.trim();
+    if(!codigo || !desc){ alert("Completa al menos el código y la descripción."); return; }
+    var nuevo = {
+      codigo: codigo,
+      desc: desc,
+      panama: panama === "" ? null : Number(panama),
+      zonaLibre: zona === "" ? null : Number(zona),
+      comentario: "",
+      categoria: categoria
+    };
+    var items = DATA.slice();
+    var ncod = normalize(codigo);
+    var idx = items.findIndex(function(it){ return normalize(it.codigo) === ncod; });
+    if(idx >= 0){ items[idx] = Object.assign({}, items[idx], nuevo); }
+    else { items.push(nuevo); }
+    setCatalog(items, {source:"actualizado", updatedAt: new Date().toISOString()}, true);
+    productModal.classList.remove("show");
+  });
+
+  // ---------- export to excel ----------
+  document.getElementById("btnExport").addEventListener("click", function(){
+    exportExcel().catch(function(err){
+      if(err && err.code === "declined") return;
+      alert("No se pudo generar el Excel: " + (err && err.message ? err.message : err));
+    });
+  });
+
+  function b64ToArrayBuffer(b64){
+    var bin = atob(b64), len = bin.length, bytes = new Uint8Array(len);
+    for(var i=0;i<len;i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  async function exportExcel(){
+    await autoGuardar();
+    var tpl = window.PROFORMA_TEMPLATES && window.PROFORMA_TEMPLATES[state.tipo === "gobierno" ? "gobierno" : "privado"];
+    if(!tpl || !window.ProformaExcel) throw new Error("No se encontró la plantilla de proforma.");
+    var wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(b64ToArrayBuffer(tpl));
+    var vals = Object.assign({}, state.values[state.tipo] || {});
+    if(state.tipo === "gobierno") vals.ruc = rucConDv("gobierno"); else vals.cedulaRuc = rucConDv("privado");
+    var embed = JSON.stringify({ app: "cotizador-canon", v: 1, quote: quoteMeta(), data: quoteData() });
+    window.ProformaExcel.fillProforma(wb, {
+      tipo: state.tipo,
+      numero: state.quote.numero,
+      rev: state.quote.rev,
+      fechaISO: vals.fecha || todayISO(),
+      values: vals,
+      lines: state.lines,
+      notas: state.notas,
+      totals: computeTotals(),
+      embed: embed
+    });
+    var buf = await wb.xlsx.writeBuffer();
+    var blob = new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    await offerDownload(nombreArchivo() + ".xlsx", blob);
+  }
+
+  async function offerDownload(fname, blob){
+    if(window.claude && typeof window.claude.use === "function"){
+      try{
+        var downloads = await window.claude.use("downloads");
+        if(downloads){
+          await downloads.save({filename: fname, data: blob});
+          return;
+        }
+      }catch(e){
+        if(e && e.code === "declined") return;
+        // sigue al método estándar del navegador si la capacidad no respondió
+      }
+    }
+    // En el celular: menú Compartir del sistema (Guardar en Archivos, WhatsApp, Mail, Imprimir…)
+    if(IS_MOBILE && navigator.share && navigator.canShare){
+      var file = null, puede = false;
+      try{ file = new File([blob], fname, { type: blob.type || "application/octet-stream" }); puede = navigator.canShare({ files: [file] }); }catch(e){}
+      if(puede){
+        try{ await navigator.share({ files: [file], title: fname }); return; }
+        catch(e){ if(e && e.name === "AbortError") return; }
+      }
+    }
+    // Abierto como archivo local o en un navegador normal: descarga directa.
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = fname;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+  }
+
+  async function exportCatalog(){
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet("Lista de Precios");
+    ws.columns = [
+      {header:"CODIGO", key:"codigo", width:16},
+      {header:"DESCRIPCIÓN", key:"desc", width:45},
+      {header:"ZONA LIBRE", key:"zonaLibre", width:12},
+      {header:"PANAMÁ", key:"panama", width:12},
+      {header:"COMENTARIO", key:"comentario", width:30},
+      {header:"CATEGORÍA", key:"categoria", width:22}
+    ];
+    ws.getRow(1).font = {bold:true};
+    ws.getRow(1).eachCell(function(c){ c.fill = {type:"pattern", pattern:"solid", fgColor:{argb:"FFEDEDED"}}; });
+    DATA.forEach(function(it){
+      ws.addRow({
+        codigo: it.codigo, desc: it.desc,
+        zonaLibre: it.zonaLibre, panama: it.panama,
+        comentario: it.comentario || "", categoria: it.categoria || ""
+      });
+    });
+    var buf = await wb.xlsx.writeBuffer();
+    var blob = new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    var fname = "Catalogo_Canon_" + todayISO() + ".xlsx";
+    await offerDownload(fname, blob);
+  }
+  document.getElementById("btnExportCatalog").addEventListener("click", function(){
+    exportCatalog().catch(function(err){
+      if(err && err.code === "declined") return;
+      alert("No se pudo exportar el catálogo: " + (err && err.message ? err.message : err));
+    });
+  });
+
+  // =====================================================================
+  //  COTIZACIONES GUARDADAS (historial con número y revisiones)
+  // =====================================================================
+  function pad2(n){ return String(n).padStart(2,"0"); }
+  function genId(){ return "q" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+  // Número de cotización: C-AAAA-MM-P-001 (privado) / C-AAAA-MM-G-002 (gobierno).
+  // Una sola secuencia para ambos tipos; año y mes salen de la fecha de la cotización.
+  var SEQ_KEY = "canon_cot_seq_max_v1";
+  function fechaCotizacion(){
+    var f = state.values[state.tipo] && state.values[state.tipo].fecha;
+    return /^\d{4}-\d{2}-\d{2}$/.test(f || "") ? f : todayISO();
+  }
+  function formatNumero(seq, tipo, fechaISO){
+    var p = (fechaISO || todayISO()).split("-");
+    return "C-" + p[0] + "-" + p[1] + "-" + (tipo === "gobierno" ? "G" : "P") + "-" + String(seq).padStart(3, "0");
+  }
+  function parseSeq(numero){
+    var m = /^C-\d{4}-\d{2}-[PG]-(\d+)$/.exec(String(numero || "").trim());
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function syncNumero(){
+    if(!state.quote) return;
+    if(typeof state.quote.seq === "number") state.quote.numero = formatNumero(state.quote.seq, state.tipo, fechaCotizacion());
+  }
+  function seqMaxLocal(){ var n = parseInt(localStorage.getItem(SEQ_KEY) || "0", 10); return isNaN(n) ? 0 : n; }
+  function recordarSeq(seq){ try{ if(seq > seqMaxLocal()) localStorage.setItem(SEQ_KEY, String(seq)); }catch(e){} }
+  async function siguienteSecuencia(excluirId){
+    var max = seqMaxLocal();
+    try{
+      var recs = await Store.list();
+      recs.forEach(function(r){
+        if(r.id === excluirId) return;
+        var s = typeof r.seq === "number" ? r.seq : parseSeq(r.numero);
+        if(s && s > max) max = s;
+      });
+    }catch(e){}
+    return max + 1;
+  }
+  function newQuoteMeta(){
+    return { id: genId(), seq: null, numero: "", rev: 0, createdAt: new Date().toISOString(), savedJson: null, savedAt: null };
+  }
+  // Asigna el siguiente número a una cotización nueva (aún sin número).
+  async function asignarNumero(){
+    var id = state.quote.id;
+    var seq = await siguienteSecuencia(id);
+    if(state.quote.id !== id || typeof state.quote.seq === "number") return;
+    state.quote.seq = seq;
+    persist();
+  }
+  function rucConDv(tipo){
+    var vals = state.values[tipo] || {};
+    var r = String((tipo === "gobierno" ? vals.ruc : vals.cedulaRuc) || "").trim();
+    var dv = String((tipo === "gobierno" ? vals.rucDv : vals.cedulaDv) || "").trim();
+    return r ? (dv ? r + "  DV " + dv : r) : "";
+  }
+  function quoteMeta(){
+    return { id: state.quote.id, numero: state.quote.numero, seq: state.quote.seq, rev: state.quote.rev, createdAt: state.quote.createdAt };
+  }
+  function quoteData(){
+    return JSON.parse(JSON.stringify({
+      tipo: state.tipo, basis: state.basis,
+      descuentoModo: state.descuentoModo, descuentoPct: state.descuentoPct, descuentoMonto: state.descuentoMonto,
+      lines: state.lines, notas: state.notas, values: state.values
+    }));
+  }
+  function isDirty(){
+    return state.quote.savedJson === null || state.quote.savedJson !== JSON.stringify(quoteData());
+  }
+
+  // ---- almacenamiento: en tu cuenta (versión web) o en este equipo (archivo descargado) ----
+  var LOCAL_QUOTES_KEY = "canon_cotizaciones_v1";
+  var Store = { mode: "local", col: null, ready: null };
+  function localMap(){
+    try{ return JSON.parse(localStorage.getItem(LOCAL_QUOTES_KEY) || "{}") || {}; }catch(e){ return {}; }
+  }
+  function saveLocalMap(m){ localStorage.setItem(LOCAL_QUOTES_KEY, JSON.stringify(m)); }
+  Store.ready = (async function(){
+    if(!IS_WEB) return;
+    try{
+      var caps = await Promise.all([useCap("db"), useCap("user")]);
+      var db = caps[0], user = caps[1];
+      if(!db || !user) return;
+      var uid = await user.id();
+      if(!uid) return;
+      Store.col = db.collection("data/users/" + uid);
+      Store.mode = "cloud";
+    }catch(e){ Store.mode = "local"; }
+  })().finally(updateQuoteBar);
+  Store.list = async function(){
+    await Store.ready;
+    if(Store.mode === "cloud"){
+      var snap = await Store.col.orderBy("updatedAt","desc").limit(500).get();
+      return snap.docs.map(function(d){ return d.data(); }).filter(function(r){ return r && r.id && r.data; });
+    }
+    var m = localMap();
+    return Object.keys(m).map(function(k){ return m[k]; })
+      .sort(function(a,b){ return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+  };
+  Store.get = async function(id){
+    await Store.ready;
+    if(Store.mode === "cloud"){
+      var s = await Store.col.doc(id).get();
+      return s.exists ? JSON.parse(JSON.stringify(s.data())) : null;
+    }
+    return localMap()[id] || null;
+  };
+  Store.put = async function(rec){
+    await Store.ready;
+    // límite de tamaño por documento: se recortan revisiones antiguas si hace falta
+    while(rec.historial && rec.historial.length && JSON.stringify(rec).length > 230000){ rec.historial.pop(); }
+    if(Store.mode === "cloud"){ await Store.col.doc(rec.id).set(rec); return; }
+    var m = localMap(); m[rec.id] = rec; saveLocalMap(m);
+  };
+  Store.del = async function(id){
+    await Store.ready;
+    if(Store.mode === "cloud"){ await Store.col.doc(id).delete(); return; }
+    var m = localMap(); delete m[id]; saveLocalMap(m);
+  };
+
+  // ---- barra de la cotización actual ----
+  var qNumero = document.getElementById("qNumero");
+  qNumero.readOnly = true;
+  qNumero.title = "Se asigna automáticamente: C-año-mes-P/G-secuencia";
+  function updateQuoteBar(){
+    if(!state.quote || !qNumero) return;
+    qNumero.value = state.quote.numero || "asignando…";
+    document.getElementById("qRev").textContent = state.quote.rev ? ("Rev. " + state.quote.rev) : "Original";
+    var st = document.getElementById("qStatus");
+    var where = Store.mode === "cloud" ? "en tu cuenta" : "en este equipo";
+    if(state.quote.savedJson === null){ st.textContent = "Sin guardar"; st.className = "qb-status dirty"; }
+    else if(isDirty()){ st.textContent = "Cambios sin guardar"; st.className = "qb-status dirty"; }
+    else { st.textContent = "✓ Guardada " + where; st.className = "qb-status saved"; }
+    document.getElementById("btnRevision").disabled = state.quote.savedJson === null;
+    var fn = document.getElementById("footNote");
+    if(fn) fn.textContent = "Cotizaciones guardadas " + where + ". Precios tomados de la lista vigente de Canon Panamá.";
+  }
+
+  function buildRecord(existing){
+    var data = quoteData();
+    var vals = data.values[data.tipo] || {};
+    return {
+      id: state.quote.id, numero: state.quote.numero, seq: state.quote.seq, rev: state.quote.rev,
+      tipo: data.tipo,
+      cliente: (data.tipo === "gobierno" ? vals.entidad : vals.cotizadoA) || "",
+      total: Math.round(computeTotals().total * 100) / 100,
+      createdAt: state.quote.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      data: data,
+      historial: (existing && existing.historial) || []
+    };
+  }
+
+  async function guardarCotizacion(silent){
+    var existing = await Store.get(state.quote.id);
+    if(!existing){
+      // Cotización nueva: confirma que su número siga libre (p. ej. si se guardó otra desde otro equipo)
+      var libre = await siguienteSecuencia(state.quote.id);
+      if(typeof state.quote.seq !== "number" || state.quote.seq < libre){
+        var tenia = state.quote.numero;
+        state.quote.seq = libre;
+        syncNumero();
+        if(tenia && !silent) toast("El número " + tenia + " ya estaba usado; se asignó " + state.quote.numero, 4500);
+      }
+    }
+    var rec = buildRecord(existing);
+    await Store.put(rec);
+    if(typeof rec.seq === "number") recordarSeq(rec.seq);
+    state.quote.savedJson = JSON.stringify(rec.data);
+    state.quote.savedAt = rec.updatedAt;
+    persist();
+    if(!silent) toast("Cotización " + rec.numero + (rec.rev ? " Rev. " + rec.rev : "") + " guardada");
+    return rec;
+  }
+  // Antes de exportar, imprimir o enviar, la cotización queda guardada en el historial.
+  async function autoGuardar(){
+    var hasContent = state.lines.length > 0 || clienteActual();
+    if(!hasContent || !isDirty()) return;
+    try{ await guardarCotizacion(true); }catch(e){ /* no bloquea la exportación */ }
+  }
+
+  async function nuevaRevision(){
+    if(state.quote.savedJson === null){ alert("Primero guarda la cotización."); return; }
+    var existing = await Store.get(state.quote.id);
+    if(!existing){ await guardarCotizacion(); return; }
+    var hist = existing.historial || [];
+    hist.unshift({ rev: existing.rev || 0, savedAt: existing.updatedAt, total: existing.total, data: existing.data });
+    if(hist.length > 20) hist.length = 20;
+    state.quote.rev = (existing.rev || 0) + 1;
+    // la revisión se emite hoy: fecha de la computadora (el mes del número la sigue)
+    ["privado","gobierno"].forEach(function(t){ if(!state.values[t]) state.values[t] = {}; state.values[t].fecha = todayISO(); });
+    syncNumero();
+    renderAllFields();
+    var rec = buildRecord({ historial: hist });
+    await Store.put(rec);
+    state.quote.savedJson = JSON.stringify(rec.data);
+    state.quote.savedAt = rec.updatedAt;
+    persist();
+    toast("Rev. " + state.quote.rev + " creada. La versión anterior quedó archivada; haz los cambios y presiona Guardar.", 5000);
+  }
+
+  function aplicarDatos(data, meta){
+    var d = JSON.parse(JSON.stringify(data || {}));
+    state.tipo = d.tipo === "gobierno" ? "gobierno" : "privado";
+    state.basis = d.basis || "panama";
+    state.descuentoModo = d.descuentoModo || "pct";
+    state.descuentoPct = Number(d.descuentoPct) || 0;
+    state.descuentoMonto = Number(d.descuentoMonto) || 0;
+    state.lines = Array.isArray(d.lines) ? d.lines : [];
+    state.notas = d.notas || "";
+    state.values = d.values || { privado: {}, gobierno: {} };
+    if(!state.values.privado) state.values.privado = {};
+    if(!state.values.gobierno) state.values.gobierno = {};
+    state.quote = meta;
+    persist();
+    renderAll();
+  }
+  function confirmarDescartar(){
+    return !isDirty() || !(state.lines.length || clienteActual()) ||
+      confirm("La cotización actual tiene cambios sin guardar. ¿Continuar de todas formas?");
+  }
+  function abrirCotizacion(rec){
+    if(!confirmarDescartar()) return;
+    aplicarDatos(rec.data, { id: rec.id, numero: rec.numero, seq: typeof rec.seq === "number" ? rec.seq : parseSeq(rec.numero),
+      rev: rec.rev || 0, createdAt: rec.createdAt, savedJson: JSON.stringify(rec.data), savedAt: rec.updatedAt });
+    cerrarModal("quotesModal");
+    toast("Abierta: " + rec.numero + (rec.rev ? " Rev. " + rec.rev : ""));
+  }
+  function duplicarDesde(data, label){
+    if(!confirmarDescartar()) return;
+    var d = JSON.parse(JSON.stringify(data));
+    ["privado","gobierno"].forEach(function(t){ if(d.values && d.values[t]) d.values[t].fecha = todayISO(); });
+    aplicarDatos(d, newQuoteMeta());
+    cerrarModal("quotesModal");
+    asignarNumero().then(function(){
+      toast("Copia creada" + (label ? " de " + label : "") + " con el número " + state.quote.numero + ". Guárdala cuando esté lista.", 4500);
+    });
+  }
+  function nuevaCotizacion(){
+    if(!confirmarDescartar()) return;
+    aplicarDatos({ tipo: state.tipo, basis: state.basis, descuentoModo: "pct", descuentoPct: 0, descuentoMonto: 0,
+      lines: [], notas: "", values: { privado: {}, gobierno: {} } }, newQuoteMeta());
+    asignarNumero().then(function(){ toast("Nueva cotización " + state.quote.numero); });
+  }
+
+  function renderAll(){
+    segButtons.forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-tipo") === state.tipo); });
+    basisSelect.value = state.basis;
+    document.getElementById("basisPill").textContent = state.basis === "zonaLibre" ? "Precio Zona Libre" : "Precio Panamá";
+    notasTexto.value = state.notas || "";
+    autoGrow(notasTexto);
+    renderAllFields();
+    renderLines();
+    updateQuoteBar();
+  }
+
+  // ---- ventana "Mis cotizaciones" ----
+  function abrirModal(id){ document.getElementById(id).classList.add("show"); }
+  function cerrarModal(id){ document.getElementById(id).classList.remove("show"); }
+  var cacheLista = [];
+  async function cargarLista(){
+    var list = document.getElementById("qList");
+    list.innerHTML = '<div class="q-empty">Cargando…</div>';
+    document.getElementById("qStoreInfo").textContent = Store.mode === "cloud"
+      ? "Guardadas en tu cuenta: las ves desde cualquier dispositivo con este enlace."
+      : "Guardadas en este equipo y navegador.";
+    try{
+      cacheLista = await Store.list();
+      pintarLista();
+    }catch(e){
+      list.innerHTML = '<div class="q-empty">No se pudo cargar el historial (' + escapeHtml(e && (e.code || e.message) || "error") + '). Revisa tu conexión e intenta de nuevo.</div>';
+    }
+  }
+  function pintarLista(){
+    var list = document.getElementById("qList");
+    var q = normalize(document.getElementById("qSearch").value).trim();
+    var recs = cacheLista.filter(function(r){
+      return !q || normalize((r.cliente||"") + " " + (r.numero||"")).indexOf(q) !== -1;
+    });
+    if(!recs.length){
+      list.innerHTML = '<div class="q-empty">' + (cacheLista.length ? "Sin resultados." : "Aún no hay cotizaciones guardadas. Usa 💾 Guardar en la barra superior.") + '</div>';
+      return;
+    }
+    list.innerHTML = "";
+    recs.forEach(function(r){
+      var item = document.createElement("div");
+      item.className = "q-item";
+      var fecha = r.updatedAt ? new Date(r.updatedAt).toLocaleString("es-PA", {dateStyle:"medium", timeStyle:"short"}) : "";
+      var hist = r.historial || [];
+      item.innerHTML =
+        '<div class="q-top"><div><div class="q-title">' + escapeHtml(r.cliente || "(sin nombre de cliente)") +
+          '<span class="q-badge' + (r.tipo === "gobierno" ? " gob" : "") + '">' + (r.tipo === "gobierno" ? "Gobierno" : "Privado") + '</span></div>' +
+          '<div class="q-meta">N° ' + escapeHtml(r.numero) + ' · ' + (r.rev ? "Rev. " + r.rev : "Original") + ' · ' + escapeHtml(fecha) +
+          (r.id === state.quote.id ? ' · <b>abierta ahora</b>' : '') + '</div></div>' +
+        '<div class="q-total">' + fmtMoney(r.total) + '</div></div>';
+      var acts = document.createElement("div"); acts.className = "q-actions";
+      function btn(txt, cls, fn){ var b = document.createElement("button"); b.className = "btn small " + (cls||""); b.textContent = txt; b.addEventListener("click", fn); acts.appendChild(b); return b; }
+      btn("Abrir", "primary", function(){ abrirCotizacion(r); });
+      btn("Duplicar", "", function(){ duplicarDesde(r.data, r.numero); });
+      var revBox = null;
+      if(hist.length){
+        btn("Revisiones anteriores (" + hist.length + ")", "", function(){
+          if(revBox){ revBox.remove(); revBox = null; return; }
+          revBox = document.createElement("div"); revBox.className = "q-revs";
+          hist.forEach(function(h){
+            var row = document.createElement("div");
+            var when = h.savedAt ? new Date(h.savedAt).toLocaleDateString("es-PA") : "";
+            row.innerHTML = '<span>' + (h.rev ? "Rev. " + h.rev : "Original") + ' · ' + escapeHtml(when) + ' · ' + fmtMoney(h.total) + '</span>';
+            var b = document.createElement("button"); b.className = "btn small ghost"; b.textContent = "Usar como copia";
+            b.addEventListener("click", function(){ duplicarDesde(h.data, r.numero + (h.rev ? " Rev. " + h.rev : " original")); });
+            row.appendChild(b);
+            revBox.appendChild(row);
+          });
+          item.appendChild(revBox);
+        });
+      }
+      btn("Eliminar", "ghost", async function(){
+        if(!confirm("¿Eliminar la cotización " + r.numero + " de " + (r.cliente || "este cliente") + "? No se puede deshacer.")) return;
+        try{
+          await Store.del(r.id);
+          if(r.id === state.quote.id){ state.quote.savedJson = null; persist(); }
+          cargarLista();
+        }catch(e){ alert("No se pudo eliminar: " + (e && (e.code || e.message))); }
+      });
+      item.appendChild(acts);
+      list.appendChild(item);
+    });
+  }
+
+  document.getElementById("btnNueva").addEventListener("click", nuevaCotizacion);
+  document.getElementById("btnGuardar").addEventListener("click", function(){
+    guardarCotizacion(false).catch(function(e){
+      alert(e && e.code === "quota_exceeded"
+        ? "Se llenó el espacio del historial. Elimina cotizaciones antiguas e intenta de nuevo."
+        : "No se pudo guardar: " + (e && (e.code || e.message)));
+    });
+  });
+  document.getElementById("btnRevision").addEventListener("click", function(){
+    nuevaRevision().catch(function(e){ alert("No se pudo crear la revisión: " + (e && (e.code || e.message))); });
+  });
+  document.getElementById("btnMisCot").addEventListener("click", function(){ abrirModal("quotesModal"); cargarLista(); });
+  document.getElementById("qClose").addEventListener("click", function(){ cerrarModal("quotesModal"); });
+  document.getElementById("quotesModal").addEventListener("mousedown", function(e){ if(e.target.id === "quotesModal") cerrarModal("quotesModal"); });
+  document.getElementById("qSearch").addEventListener("input", pintarLista);
+
+  // ---- reabrir una cotización desde un Excel exportado ----
+  document.getElementById("btnOpenExcel").addEventListener("click", function(){ document.getElementById("fileQuoteExcel").click(); });
+  document.getElementById("fileQuoteExcel").addEventListener("change", async function(e){
+    var file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if(!file) return;
+    try{
+      var wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await file.arrayBuffer());
+      var emb = window.ProformaExcel.readEmbedded(wb);
+      if(!emb || !emb.data || !emb.quote){
+        alert("Este Excel no fue generado por el cotizador (o es de una versión anterior), así que no trae los datos para reabrirlo.");
+        return;
+      }
+      if(!confirmarDescartar()) return;
+      var guardada = await Store.get(emb.quote.id).catch(function(){ return null; });
+      aplicarDatos(emb.data, { id: emb.quote.id, numero: emb.quote.numero,
+        seq: typeof emb.quote.seq === "number" ? emb.quote.seq : parseSeq(emb.quote.numero), rev: emb.quote.rev || 0,
+        createdAt: emb.quote.createdAt, savedJson: guardada ? JSON.stringify(guardada.data) : null, savedAt: guardada ? guardada.updatedAt : null });
+      cerrarModal("quotesModal");
+      toast("Cotización " + emb.quote.numero + " cargada desde el Excel" + (guardada ? "" : ". Presiona Guardar para agregarla a tu historial."), 5000);
+    }catch(err){
+      alert("No se pudo leer ese Excel: " + (err && err.message ? err.message : err));
+    }
+  });
+
+  // =====================================================================
+  //  LISTA DE PRECIOS DESDE GOOGLE DRIVE
+  // =====================================================================
+  var DRIVE_KEY = "canon_drive_cfg_v1";
+  var DEFAULT_SHEET_ID = "";
+  var OLD_SHEET_IDS = [];
+  var driveCfg = (function(){
+    try{ return Object.assign({ sheet: DEFAULT_SHEET_ID, csv: "", auto: true, lastOk: null }, JSON.parse(localStorage.getItem(DRIVE_KEY) || "{}")); }
+    catch(e){ return { sheet: DEFAULT_SHEET_ID, csv: "", auto: true, lastOk: null }; }
+  })();
+  if(OLD_SHEET_IDS.indexOf(sheetIdFromRaw(driveCfg.sheet)) !== -1){ driveCfg.sheet = DEFAULT_SHEET_ID; }
+  (function hojaDesdeEnlace(){
+    // Enlace personal de instalación: …/?hoja=<ID de la Hoja de Google>
+    try{
+      var h = new URLSearchParams(location.search).get("hoja");
+      if(h && /^[a-zA-Z0-9_-]{20,}$/.test(h) && sheetIdFromRaw(driveCfg.sheet) !== h){
+        driveCfg.sheet = h;
+        localStorage.setItem(DRIVE_KEY, JSON.stringify(driveCfg));
+      }
+    }catch(e){}
+  })();
+  function sheetIdFromRaw(s){ var m = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(s || ""); return m ? m[1] : String(s || "").trim(); }
+  function saveDriveCfg(){ try{ localStorage.setItem(DRIVE_KEY, JSON.stringify(driveCfg)); }catch(e){} }
+  function sheetIdFrom(s){
+    var m = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(s || "");
+    if(m) return m[1];
+    return /^[a-zA-Z0-9_-]{20,}$/.test((s||"").trim()) ? s.trim() : "";
+  }
+  function csvUrlFrom(s){
+    s = (s || "").trim();
+    if(!s) return "";
+    if(/\/pub(html)?\b/.test(s)){
+      s = s.replace("/pubhtml", "/pub");
+      if(!/output=csv/.test(s)) s += (s.indexOf("?") === -1 ? "?" : "&") + "output=csv";
+      return s;
+    }
+    var id = sheetIdFrom(s);
+    return id ? "https://docs.google.com/spreadsheets/d/" + id + "/gviz/tq?tqx=out:csv" : s;
+  }
+
+  async function leerHojaConConector(mcp){
+    var id = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
+    var rows = [], CH = 2000;
+    for(var start = 1; start < 40000; start += CH){
+      var res = await mcp.callTool("Google Sheets", "get_values",
+        { spreadsheetId: id, range: "A" + start + ":J" + (start + CH - 1) }, { cache: false });
+      var p = res && res.payload;
+      if(typeof p === "string"){ try{ p = JSON.parse(p); }catch(e){ p = null; } }
+      if((!p || !p.values) && res && res.content && res.content[0] && res.content[0].text){
+        try{ p = JSON.parse(res.content[0].text); }catch(e){}
+      }
+      var vals = (p && p.values) || [];
+      for(var i = 0; i < vals.length; i++) rows.push(vals[i]);
+      if(vals.length < CH) break;
+    }
+    return rows;
+  }
+  // Lee la hoja con la consulta de Google Visualization como <script> (JSONP).
+  // A diferencia de fetch, Google no la bloquea cuando el cotizador se abre como archivo local.
+  function leerHojaPorConsulta(sheetId){
+    return new Promise(function(resolve, reject){
+      var cb = "__cotHoja" + Date.now();
+      var sc = document.createElement("script");
+      var terminado = false;
+      function fin(){ terminado = true; clearTimeout(timer); try{ delete window[cb]; }catch(e){ window[cb] = undefined; } sc.remove(); }
+      window[cb] = function(resp){
+        fin();
+        if(!resp || resp.status === "error" || !resp.table){
+          reject({ code: "no_compartida", message: (resp && resp.errors && resp.errors[0] && resp.errors[0].detailed_message) || "acceso denegado" });
+          return;
+        }
+        var rows = (resp.table.rows || []).map(function(r){
+          return (r.c || []).map(function(cell){
+            if(!cell) return "";
+            if(cell.v !== null && cell.v !== undefined) return cell.v;
+            return cell.f || "";
+          });
+        });
+        resolve(rows);
+      };
+      var timer = setTimeout(function(){ if(!terminado){ fin(); reject({ code: "network", message: "tiempo agotado" }); } }, 30000);
+      sc.onerror = function(){ if(!terminado){ fin(); reject({ code: "sin_acceso", message: "no se pudo cargar" }); } };
+      sc.onload = function(){ setTimeout(function(){ if(!terminado){ fin(); reject({ code: "no_compartida", message: "sin datos" }); } }, 300); };
+      sc.src = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(sheetId) +
+        "/gviz/tq?headers=0&tqx=out:json;responseHandler:" + cb + "&tq=" + encodeURIComponent("select *") + "&_=" + Date.now();
+      document.head.appendChild(sc);
+    });
+  }
+
+  async function leerCsvPublicado(url){
+    var r = await fetch(url + (url.indexOf("?") === -1 ? "?" : "&") + "_=" + Date.now(), { cache: "no-store" });
+    if(!r.ok) throw { code: "http", message: "HTTP " + r.status };
+    var text = await r.text();
+    if(/^\s*</.test(text)) throw { code: "not_published", message: "El enlace no devuelve CSV" };
+    return parseCSV(text);
+  }
+  function mensajeErrorDrive(e){
+    var c = e && e.code;
+    if(c === "needs_reauth") return "Tu conexión con Google Sheets venció. Reconéctala en claude.ai › Configuración › Conectores.";
+    if(c === "server_not_connected") return "Agrega el conector de Google Sheets en claude.ai › Configuración › Conectores.";
+    if(c === "selection_required") return "Elige cuál conexión de Google Sheets usar cuando claude.ai te lo pregunte.";
+    if(c === "approval_required" || c === "not_in_manifest" || c === "consent_required") return "Falta permitir que el cotizador lea tu hoja de Google Sheets. Presiona ☁ Sincronizar y acepta el permiso.";
+    if(c === "blocked_by_policy") return "Tu organización no permite este conector aquí.";
+    if(c === "tool_error") return "Google Sheets no pudo leer la hoja. Revisa el enlace o ID en ⚙.";
+    if(c === "server_unavailable" || c === "upstream_error") return "Google Sheets no respondió. Intenta de nuevo en un momento.";
+    if(c === "not_published" || c === "http") return "El enlace publicado no es válido o la hoja no está publicada como CSV. Revísalo en ⚙.";
+    if(c === "no_compartida" || c === "sin_acceso") return "Google no dejó leer la hoja desde este archivo. Abre la hoja en Drive › Compartir › Acceso general › \"Cualquier persona con el enlace\" (Lector), y vuelve a sincronizar. Si no tienes internet, se mantiene la lista guardada.";
+    if(e instanceof TypeError || c === "network") return "Sin conexión a internet o enlace no publicado. Se mantiene la lista guardada.";
+    return "No se pudo sincronizar (" + (c || (e && e.message) || "error") + "). Se mantiene la lista guardada.";
+  }
+
+  var syncing = false;
+  async function sincronizarDrive(manual){
+    if(syncing) return;
+    syncing = true;
+    var btn = document.getElementById("btnSyncDrive");
+    btn.disabled = true; btn.textContent = "☁ Sincronizando…";
+    try{
+      var rows = null;
+      var mcp = await useCap("mcp");
+      if(mcp){
+        rows = await leerHojaConConector(mcp);
+      } else {
+        // archivo descargado / app: se lee la misma hoja por la consulta de Google
+        var hojaId = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
+        if(!hojaId){
+          if(manual){ abrirConfigDrive(); toast("Pega el enlace de tu Hoja de Google con la lista de precios.", 5000); }
+          return;
+        }
+        rows = await leerHojaPorConsulta(hojaId);
+      }
+      var items = parseRows(rows || []);
+      if(items.length < 20) throw { code: "formato", message: "La hoja no tiene el formato de la lista de precios (CÓDIGO, DESCRIPCIÓN, ZONA LIBRE, PANAMÁ)." };
+      setCatalog(items, { source: "drive", updatedAt: new Date().toISOString() }, true);
+      driveCfg.lastOk = new Date().toISOString();
+      saveDriveCfg();
+      if(manual) toast("Lista de precios actualizada desde Google Drive: " + items.length + " productos");
+    }catch(e){
+      var msg = e && e.code === "formato" ? e.message : mensajeErrorDrive(e);
+      if(manual) alert(msg); else toast(msg, 5000);
+    }finally{
+      syncing = false;
+      btn.disabled = false; btn.textContent = "☁ Sincronizar con Drive";
+    }
+  }
+  function abrirConfigDrive(){
+    var idActual = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
+    document.getElementById("cfgSheet").value = idActual ? "https://docs.google.com/spreadsheets/d/" + idActual + "/edit" : "";
+
+    document.getElementById("cfgAuto").checked = !!driveCfg.auto;
+    abrirModal("driveModal");
+  }
+  document.getElementById("btnSyncDrive").addEventListener("click", function(){ sincronizarDrive(true); });
+  document.getElementById("btnDriveCfg").addEventListener("click", abrirConfigDrive);
+  document.getElementById("cfgCancel").addEventListener("click", function(){ cerrarModal("driveModal"); });
+  document.getElementById("cfgSave").addEventListener("click", function(){
+    var sh = document.getElementById("cfgSheet").value.trim();
+    if(sh && !sheetIdFrom(sh)){ alert("Ese enlace no parece de una Hoja de Google."); return; }
+    driveCfg.sheet = sheetIdFrom(sh) || DEFAULT_SHEET_ID;
+    if(!driveCfg.sheet){ alert("Pega el enlace de tu Hoja de Google con la lista de precios."); return; }
+
+    driveCfg.auto = document.getElementById("cfgAuto").checked;
+    saveDriveCfg();
+    cerrarModal("driveModal");
+    sincronizarDrive(true);
+  });
+  // Al abrir: actualiza solo si ya se sincronizó antes (así el permiso se pide con un clic tuyo)
+  // y si pasaron más de 30 minutos desde la última vez.
+  (function autoSync(){
+    if(!driveCfg.auto) return;
+    var reciente = driveCfg.lastOk && (Date.now() - new Date(driveCfg.lastOk).getTime() < 30*60*1000);
+    if(reciente) return;
+    if(IS_WEB){ if(driveCfg.lastOk) setTimeout(function(){ sincronizarDrive(false); }, 1500); }
+    else if((driveCfg.lastOk || DATA.length === 0) && (sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID) && navigator.onLine !== false){
+      setTimeout(function(){ sincronizarDrive(false); }, 800);
+    }
+  })();
+
+  // =====================================================================
+  //  ENVIAR POR WHATSAPP
+  // =====================================================================
+  function telefonoWhatsApp(){
+    var vals = state.values[state.tipo] || {};
+    var raw = String((state.tipo === "gobierno" ? vals.telefono : vals.telefonos) || "");
+    var first = raw.split(/[\/,;]| y | o /i)[0] || "";
+    var d = first.replace(/\D/g, "");
+    if(d.length === 7 || d.length === 8) return "507" + d;
+    if(d.length >= 10 && d.length <= 15) return d;
+    return "";
+  }
+  function mensajeWhatsApp(){
+    var vals = state.values[state.tipo] || {};
+    var t = computeTotals();
+    var cli = clienteActual();
+    var contacto = (vals.contacto || "").trim();
+    var out = [];
+    out.push("Hola" + (contacto ? " " + contacto : "") + ", le comparto la cotización N° " + state.quote.numero +
+      (state.quote.rev ? " (Rev. " + state.quote.rev + ")" : "") + " de Canon Panamá" + (cli ? " para " + cli : "") + ":");
+    out.push("");
+    var lines = state.lines.filter(function(l){ return l.codigo || l.desc; });
+    lines.slice(0, 25).forEach(function(l){
+      var cant = Number(l.cant)||0, precio = Number(l.precio)||0;
+      out.push("• " + cant + " x " + (l.desc || l.codigo) + (l.codigo ? " (" + l.codigo + ")" : "") + ": " + fmtMoney(cant*precio));
+    });
+    if(lines.length > 25) out.push("• … y " + (lines.length - 25) + " artículos más (ver proforma adjunta)");
+    out.push("");
+    out.push("Sub-Total: " + fmtMoney(t.subtotal));
+    if(t.descuento > 0) out.push("Descuento: " + fmtMoney(-t.descuento));
+    out.push("ITBMS 7%: " + fmtMoney(t.itbms));
+    out.push("*" + (state.tipo === "gobierno" ? "Gran total" : "Total") + ": " + fmtMoney(t.total) + "*");
+    out.push("");
+    out.push("Forma de pago: " + (vals.formaPago || "") + " · Validez: " + (vals.validez || ""));
+    var notas = (state.notas || "").trim();
+    if(notas){ out.push(""); out.push("Notas: " + notas); }
+    out.push("");
+    out.push("Quedo atento a sus comentarios.");
+    out.push((vals.vendedor || "Gabriel Emanuele") + " · Canon Panamá, S.A.");
+    return out.join("\n");
+  }
+  // ---- genera la proforma en PDF (mismo diseño que Imprimir) como archivo ----
+  async function generarPdfBlob(){
+    if(!window.html2canvas || !window.jspdf) throw new Error("No se pudo cargar el generador de PDF.");
+    buildPrintSheet();
+    var sheet = document.getElementById("printSheet");
+    var ps = sheet.querySelector(".ps");
+    ps.style.zoom = "";
+    ps.style.background = "#ffffff";
+    sheet.style.cssText = "display:block;position:fixed;left:-12000px;top:0;width:740px;background:#fff;";
+    var canvas;
+    try{ canvas = await window.html2canvas(ps, { scale: 2, backgroundColor: "#ffffff", logging: false }); }
+    finally{ sheet.style.cssText = ""; }
+    var doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter", orientation: "portrait" });
+    var pageW = 612, pageH = 792, m = 28.35;            // carta, márgenes de 10 mm
+    var w = pageW - 2*m, h = canvas.height * (w / canvas.width);
+    if(h > pageH - 2*m){ var k = (pageH - 2*m) / h; h *= k; w *= k; }   // siempre una sola hoja
+    doc.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (pageW - w) / 2, m, w, h);
+    doc.setProperties({ title: nombreArchivo(), author: "Canon Panamá, S.A." });
+    return doc.output("blob");
+  }
+
+  function mensajeCorto(){
+    var vals = state.values[state.tipo] || {};
+    var contacto = (vals.contacto || "").trim();
+    var cli = clienteActual();
+    return "Hola" + (contacto ? " " + contacto : "") + ", le adjunto la cotización N° " + state.quote.numero +
+      (state.quote.rev ? " (Rev. " + state.quote.rev + ")" : "") + (" de Canon Panamá" + (cli ? " para " + cli : "")).replace(/\.+$/, "") +
+      ". Total: " + fmtMoney(computeTotals().total) + ".\nQuedo atento a sus comentarios.\n" +
+      (vals.vendedor || "Gabriel Emanuele") + " · Canon Panamá, S.A.";
+  }
+
+  var waModo = document.getElementById("waModo");
+  waModo.value = (function(){
+    try{ var v = localStorage.getItem("canon_wa_modo"); if(v === "app" || v === "web") return v; }catch(e){}
+    return /iPhone|iPad|Android/i.test(navigator.userAgent) ? "app" : "web";
+  })();
+  waModo.addEventListener("change", function(){ try{ localStorage.setItem("canon_wa_modo", waModo.value); }catch(e){} });
+
+  document.getElementById("btnWhatsApp").addEventListener("click", async function(){
+    var btn = this;
+    var modo = waModo.value;
+    var tel = telefonoWhatsApp();
+    // WhatsApp Web: siempre la MISMA pestaña (se abre aquí, con el clic, para que el navegador no la bloquee)
+    var waTab = null;
+    if(modo === "web"){ try{ waTab = window.open("", "whatsapp_canon"); }catch(e){} }
+    btn.disabled = true; var txtBtn = btn.textContent; btn.textContent = "Preparando PDF…";
+    try{
+      await autoGuardar();
+      var blob = await generarPdfBlob();
+      var fname = nombreArchivo() + ".pdf";
+      var msg = mensajeCorto();
+
+      // 1) Compartir el archivo directo (celular, y Mac/Windows con la app de WhatsApp instalada)
+      if(modo === "app" && navigator.share && navigator.canShare){
+        var file = null;
+        try{ file = new File([blob], fname, { type: "application/pdf" }); }catch(e){}
+        var puede = false;
+        try{ puede = !!file && navigator.canShare({ files: [file] }); }catch(e){}
+        if(puede){
+          try{
+            await navigator.share({ files: [file], text: msg, title: fname });
+            toast("Listo: la proforma se envió a la app que elegiste.");
+            return;
+          }catch(e){ if(e && e.name === "AbortError") return; }
+        }
+      }
+
+      // 2) Si no se puede adjuntar directo: se descarga el PDF y se abre el chat
+      await offerDownload(fname, blob);
+      var q = (tel ? "phone=" + tel + "&" : "") + "text=" + encodeURIComponent(msg);
+      if(modo === "web"){
+        var url = "https://web.whatsapp.com/send?" + q;
+        if(waTab && !waTab.closed){ try{ waTab.location.href = url; waTab.focus(); }catch(e){ window.open(url, "whatsapp_canon"); } }
+        else window.open(url, "whatsapp_canon");
+      } else {
+        var a = document.createElement("a"); a.href = "whatsapp://send?" + q;
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      toast("La proforma " + fname + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 7000);
+    }catch(err){
+      if(waTab && !waTab.closed && waTab.location.href === "about:blank"){ try{ waTab.close(); }catch(e){} }
+      alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
+    }finally{
+      btn.disabled = false; btn.textContent = txtBtn;
+    }
+  });
+
+  // ---------- init ----------
+  function ponerFechaDeHoy(){
+    ["privado","gobierno"].forEach(function(t){ if(!state.values[t]) state.values[t] = {}; state.values[t].fecha = todayISO(); });
+  }
+  (function prepararCotizacionActual(){
+    if(state.quote.seq === undefined) state.quote.seq = parseSeq(state.quote.numero);
+    if(state.quote.savedJson === null){
+      // Cotización aún no guardada: siempre con la fecha de hoy (la de la computadora)
+      ponerFechaDeHoy();
+      if(typeof state.quote.seq !== "number"){ state.quote.seq = null; state.quote.numero = ""; }
+    } else if(fechaCotizacion() !== todayISO() && !isDirty()){
+      // La que quedó en pantalla ya está guardada y es de otro día: se empieza una nueva con la
+      // fecha de hoy. La anterior sigue en "Mis cotizaciones".
+      var tipo = state.tipo, basis = state.basis;
+      state.lines = []; state.notas = ""; state.descuentoModo = "pct"; state.descuentoPct = 0; state.descuentoMonto = 0;
+      state.values = { privado: {}, gobierno: {} };
+      state.tipo = tipo; state.basis = basis;
+      state.quote = newQuoteMeta();
+      ponerFechaDeHoy();
+    }
+  })();
+  renderAll();
+  if(state.quote.seq === null) asignarNumero();
+
+  // Si el cotizador queda abierto y cambia el día, la cotización en curso (sin guardar) toma la nueva fecha.
+  var diaActual = todayISO();
+  function revisarCambioDeDia(){
+    var hoy = todayISO();
+    if(hoy === diaActual) return;
+    diaActual = hoy;
+    if(state.quote.savedJson === null){
+      ponerFechaDeHoy();
+      persist();
+      renderAllFields();
+      toast("Nuevo día: la fecha de la cotización se actualizó a " + hoy);
+    }
+  }
+  setInterval(revisarCambioDeDia, 60000);
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) revisarCambioDeDia(); });
+  window.addEventListener("focus", revisarCambioDeDia);
+})();
+</script>
+<script>
+(function(){
+  // Modo app: archivos guardados en el teléfono para funcionar sin internet, y actualización automática.
+  if(!("serviceWorker" in navigator)) return;
+  if(location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+  var habiaControl = !!navigator.serviceWorker.controller, recargado = false;
+  navigator.serviceWorker.register("sw.js").then(function(reg){ try{ reg.update(); }catch(e){} });
+  navigator.serviceWorker.addEventListener("controllerchange", function(){
+    if(!habiaControl || recargado) return;   // primera instalación: no hace falta recargar
+    recargado = true; location.reload();     // hay versión nueva: se recarga una vez
+  });
+})();
+</script>
+</body>
+</html>

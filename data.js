@@ -1,0 +1,1 @@
+window.PRICE_DATA = [];
