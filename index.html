@@ -1516,9 +1516,14 @@
     var f = state.values[state.tipo] && state.values[state.tipo].fecha;
     return /^\d{4}-\d{2}-\d{2}$/.test(f || "") ? f : todayISO();
   }
-  function formatNumero(seq, tipo, fechaISO){
-    var p = (fechaISO || todayISO()).split("-");
-    return "C-" + p[0] + "-" + p[1] + "-" + (tipo === "gobierno" ? "G" : "P") + "-" + String(seq).padStart(3, "0");
+  // La secuencia vuelve a 001 cada año. Una vez asignado, el número conserva su año
+  // (una revisión emitida en enero de una cotización de diciembre mantiene C-2026-12-…).
+  function amDe(numero){ var m = /^C-(\d{4})-(\d{2})-/.exec(String(numero || "")); return m ? m[1] + "-" + m[2] : ""; }
+  function formatNumero(seq, tipo, fechaISO, numeroPrevio){
+    var am = (fechaISO || todayISO()).slice(0, 7);
+    var amPrev = amDe(numeroPrevio);
+    if(amPrev && amPrev.slice(0, 4) !== am.slice(0, 4)) am = amPrev;
+    return "C-" + am + "-" + (tipo === "gobierno" ? "G" : "P") + "-" + String(seq).padStart(3, "0");
   }
   function parseSeq(numero){
     var m = /^C-\d{4}-\d{2}-[PG]-(\d+)$/.exec(String(numero || "").trim());
@@ -1527,24 +1532,30 @@
   function modoServidor(){ return typeof Store !== "undefined" && Store && Store.mode === "server"; }
   // Número que probablemente tocará (se confirma al guardar con internet)
   function seqPrevista(){
-    var max = Number(srvCfg.seq) || 0;
+    var anio = fechaCotizacion().slice(0, 4);
+    var max = Number((srvCfg.seqs || {})[anio]) || 0;
     var m = localMap();
-    Object.keys(m).forEach(function(k){ var r = m[k]; if(typeof r.seq === "number" && r.seq > max) max = r.seq; });
+    Object.keys(m).forEach(function(k){ var r = m[k]; if(typeof r.seq === "number" && amDe(r.numero).slice(0, 4) === anio && r.seq > max) max = r.seq; });
     return max + 1;
   }
   function syncNumero(){
     if(!state.quote) return;
-    if(typeof state.quote.seq === "number") state.quote.numero = formatNumero(state.quote.seq, state.tipo, fechaCotizacion());
+    if(typeof state.quote.seq === "number") state.quote.numero = formatNumero(state.quote.seq, state.tipo, fechaCotizacion(), state.quote.numero);
     else if(modoServidor()) state.quote.numero = state.quote.pendiente ? "PENDIENTE" : formatNumero(seqPrevista(), state.tipo, fechaCotizacion());
   }
-  function seqMaxLocal(){ var n = parseInt(localStorage.getItem(SEQ_KEY) || "0", 10); return isNaN(n) ? 0 : n; }
-  function recordarSeq(seq){ try{ if(seq > seqMaxLocal()) localStorage.setItem(SEQ_KEY, String(seq)); }catch(e){} }
-  async function siguienteSecuencia(excluirId){
-    var max = seqMaxLocal();
+  function seqMaxLocal(anio){
+    var n = parseInt(localStorage.getItem(SEQ_KEY + "_" + anio) || (anio === "2026" ? localStorage.getItem(SEQ_KEY) : "0") || "0", 10);
+    return isNaN(n) ? 0 : n;
+  }
+  function recordarSeq(seq, anio){ try{ if(anio && seq > seqMaxLocal(anio)) localStorage.setItem(SEQ_KEY + "_" + anio, String(seq)); }catch(e){} }
+  async function siguienteSecuencia(excluirId, anio){
+    anio = anio || fechaCotizacion().slice(0, 4);
+    var max = seqMaxLocal(anio);
     try{
       var recs = await Store.list();
       recs.forEach(function(r){
         if(r.id === excluirId) return;
+        if(amDe(r.numero).slice(0, 4) !== anio) return;
         var s = typeof r.seq === "number" ? r.seq : parseSeq(r.numero);
         if(s && s > max) max = s;
       });
@@ -1632,7 +1643,7 @@
     var j;
     try{ j = await r.json(); }catch(e){ throw { code: "network", message: "respuesta inválida (" + r.status + ")" }; }
     if(!j || !j.ok) throw { code: (j && j.error) || "servidor", message: (j && j.detalle) || "" };
-    if(typeof j.seq === "number" && j.seq !== srvCfg.seq){ srvCfg.seq = j.seq; saveSrvCfg(); }
+    if(j.seqs && JSON.stringify(j.seqs) !== JSON.stringify(srvCfg.seqs || {})){ srvCfg.seqs = j.seqs; saveSrvCfg(); }
     if(j.epoca) revisarEpoca(j.epoca);
     return j;
   }
@@ -1645,7 +1656,7 @@
     var m = localMap(), n = {};
     Object.keys(m).forEach(function(k){ if(m[k]._pend){ var r = m[k]; r.seq = null; r.numero = ""; n[k] = r; } });
     saveLocalMap(n);
-    srvCfg.borrar = []; srvCfg.seq = 0; saveSrvCfg();
+    srvCfg.borrar = []; srvCfg.seqs = {}; saveSrvCfg();
     if(state.quote && state.quote.savedJson !== null && !(n[state.quote.id])){
       state.quote = newQuoteMeta(); persist(); renderAll();
     } else if(state.quote && n[state.quote.id]){ state.quote.seq = null; state.quote.pendiente = true; persist(); }
@@ -1827,17 +1838,19 @@
     var existing = await Store.get(state.quote.id);
     if(!existing){
       // Cotización nueva: confirma que su número siga libre (p. ej. si se guardó otra desde otro equipo)
-      var libre = await siguienteSecuencia(state.quote.id);
-      if(typeof state.quote.seq !== "number" || state.quote.seq < libre){
+      var anioCot = fechaCotizacion().slice(0, 4);
+      var libre = await siguienteSecuencia(state.quote.id, anioCot);
+      if(typeof state.quote.seq !== "number" || state.quote.seq < libre || amDe(state.quote.numero).slice(0, 4) !== anioCot){
         var tenia = state.quote.numero;
         state.quote.seq = libre;
+        state.quote.numero = "";
         syncNumero();
         if(tenia && !silent) toast("El número " + tenia + " ya estaba usado; se asignó " + state.quote.numero, 4500);
       }
     }
     var rec = buildRecord(existing);
     await Store.put(rec);
-    if(typeof rec.seq === "number") recordarSeq(rec.seq);
+    if(typeof rec.seq === "number") recordarSeq(rec.seq, amDe(rec.numero).slice(0, 4));
     state.quote.savedJson = JSON.stringify(rec.data);
     state.quote.savedAt = rec.updatedAt;
     persist();
@@ -2424,7 +2437,7 @@
     if(state.quote.savedJson === null){
       // Cotización aún no guardada: siempre con la fecha de hoy (la de la computadora)
       ponerFechaDeHoy();
-      if(typeof state.quote.seq !== "number"){ state.quote.seq = null; state.quote.numero = ""; }
+      if(typeof state.quote.seq !== "number" || amDe(state.quote.numero).slice(0, 4) !== todayISO().slice(0, 4)){ state.quote.seq = null; state.quote.numero = ""; }
       if(modoServidor() && !localMap()[state.quote.id]){ state.quote.seq = null; state.quote.pendiente = false; }
     } else if(fechaCotizacion() !== todayISO() && !isDirty()){
       // La que quedó en pantalla ya está guardada y es de otro día: se empieza una nueva con la
@@ -2461,6 +2474,9 @@
     diaActual = hoy;
     if(state.quote.savedJson === null){
       ponerFechaDeHoy();
+      if(!modoServidor() && typeof state.quote.seq === "number" && amDe(state.quote.numero).slice(0, 4) !== hoy.slice(0, 4)){
+        state.quote.seq = null; state.quote.numero = ""; asignarNumero();   // año nuevo: vuelve a 001
+      }
       persist();
       renderAllFields();
       toast("Nuevo día: la fecha de la cotización se actualizó a " + hoy);
