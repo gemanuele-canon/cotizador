@@ -220,6 +220,7 @@
   .quote-bar .qb-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
   .quote-bar .qb-left label{display:inline;margin:0;font-size:12px;}
   .quote-bar #qNumero{width:150px;font-weight:700;padding:5px 8px;}
+  .quote-bar #qNumero.provisional{color:var(--muted);font-weight:600;font-style:italic;}
   .qb-rev{font-weight:700;color:var(--canon-dark);background:#eef0f3;border-radius:20px;padding:3px 10px;font-size:12px;}
   .qb-status{font-size:12px;color:var(--muted);}
   .qb-status.saved{color:#1a7f37;}
@@ -390,6 +391,11 @@
       <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);font-weight:500;">
         <input type="checkbox" id="cfgAuto" style="width:auto;"> Actualizar automáticamente al abrir el cotizador
       </label>
+      <div class="field" id="cfgSrvBox" style="margin-top:14px;">
+        <label>Conexión de cotizaciones con tu Drive</label>
+        <input type="text" id="cfgSrv" placeholder="Pega aquí tu enlace de conexión">
+        <div class="help" id="cfgSrvEstado"></div>
+      </div>
       <div class="actions">
         <button class="btn ghost" id="cfgCancel">Cancelar</button>
         <button class="btn primary" id="cfgSave">Guardar y sincronizar</button>
@@ -1275,11 +1281,12 @@
       autoGuardar().then(generarPdfBlob).then(function(blob){
         return offerDownload(nombreArchivo() + ".pdf", blob);
       }).catch(function(err){
+        if(err && err.cancelado) return;
         alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
       }).finally(function(){ b.disabled = false; b.textContent = t0; });
       return;
     }
-    autoGuardar().finally(function(){
+    autoGuardar().then(function(){
       buildPrintSheet();
       // El navegador usa el título de la página como nombre sugerido del PDF.
       document.title = nombreArchivo();
@@ -1287,7 +1294,7 @@
         window.print();
         setTimeout(function(){ document.title = tituloOriginal; }, 1500);
       }, 80);
-    });
+    }).catch(function(){ /* cancelado */ });
   });
 
   // ---------- catalog: upload updated price list ----------
@@ -1398,6 +1405,7 @@
   document.getElementById("btnExport").addEventListener("click", function(){
     exportExcel().catch(function(err){
       if(err && err.code === "declined") return;
+      if(err && err.cancelado) return;
       alert("No se pudo generar el Excel: " + (err && err.message ? err.message : err));
     });
   });
@@ -1516,9 +1524,18 @@
     var m = /^C-\d{4}-\d{2}-[PG]-(\d+)$/.exec(String(numero || "").trim());
     return m ? parseInt(m[1], 10) : null;
   }
+  function modoServidor(){ return typeof Store !== "undefined" && Store && Store.mode === "server"; }
+  // Número que probablemente tocará (se confirma al guardar con internet)
+  function seqPrevista(){
+    var max = Number(srvCfg.seq) || 0;
+    var m = localMap();
+    Object.keys(m).forEach(function(k){ var r = m[k]; if(typeof r.seq === "number" && r.seq > max) max = r.seq; });
+    return max + 1;
+  }
   function syncNumero(){
     if(!state.quote) return;
     if(typeof state.quote.seq === "number") state.quote.numero = formatNumero(state.quote.seq, state.tipo, fechaCotizacion());
+    else if(modoServidor()) state.quote.numero = state.quote.pendiente ? "PENDIENTE" : formatNumero(seqPrevista(), state.tipo, fechaCotizacion());
   }
   function seqMaxLocal(){ var n = parseInt(localStorage.getItem(SEQ_KEY) || "0", 10); return isNaN(n) ? 0 : n; }
   function recordarSeq(seq){ try{ if(seq > seqMaxLocal()) localStorage.setItem(SEQ_KEY, String(seq)); }catch(e){} }
@@ -1539,6 +1556,7 @@
   }
   // Asigna el siguiente número a una cotización nueva (aún sin número).
   async function asignarNumero(){
+    if(modoServidor()){ persist(); return; }   // en Drive el número se asigna al guardar
     var id = state.quote.id;
     var seq = await siguienteSecuencia(id);
     if(state.quote.id !== id || typeof state.quote.seq === "number") return;
@@ -1565,9 +1583,76 @@
     return state.quote.savedJson === null || state.quote.savedJson !== JSON.stringify(quoteData());
   }
 
-  // ---- almacenamiento: en tu cuenta (versión web) o en este equipo (archivo descargado) ----
+  // ---- almacenamiento ----
+  //  · versión web (claude.ai): en tu cuenta
+  //  · app / archivo con servidor configurado: en tu Google Drive (número único para todos tus equipos)
+  //  · sin servidor: en este equipo
   var LOCAL_QUOTES_KEY = "canon_cotizaciones_v1";
-  var Store = { mode: "local", col: null, ready: null };
+  var SRV_KEY = "canon_servidor_v1";
+  var srvCfg = (function(){
+    try{ return Object.assign({ url: "", clave: "", cursor: "", seq: 0, epoca: "", borrar: [] }, JSON.parse(localStorage.getItem(SRV_KEY) || "{}")); }
+    catch(e){ return { url: "", clave: "", cursor: "", seq: 0, epoca: "", borrar: [] }; }
+  })();
+  function saveSrvCfg(){ try{ localStorage.setItem(SRV_KEY, JSON.stringify(srvCfg)); }catch(e){} }
+  function srvUrlDesde(s){
+    s = String(s || "").trim();
+    var m = /script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{20,})/.exec(s);
+    if(m) return "https://script.google.com/macros/s/" + m[1] + "/exec";
+    if(/^AKfy[A-Za-z0-9_-]{20,}$/.test(s)) return "https://script.google.com/macros/s/" + s + "/exec";
+    if(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(s)) return s;   // pruebas
+    return "";
+  }
+  // Enlace personal: …/?hoja=<ID>&srv=<ID del servidor>&k=<clave>
+  function leerEnlaceConfig(texto){
+    var q;
+    try{ q = new URL(texto, location.href).searchParams; }catch(e){ return null; }
+    var out = { hoja: q.get("hoja") || "", srv: q.get("srv") ? srvUrlDesde(q.get("srv")) : "", k: q.get("k") || "" };
+    return (out.hoja || out.srv) ? out : null;
+  }
+  (function servidorDesdeEnlace(){
+    var c = leerEnlaceConfig(location.href);
+    if(c && c.srv && c.k && (c.srv !== srvCfg.url || c.k !== srvCfg.clave)){
+      srvCfg.url = c.srv; srvCfg.clave = c.k; srvCfg.cursor = ""; srvCfg.catalogoOk = false; saveSrvCfg();
+    }
+  })();
+  function srvActivo(){ return !IS_WEB && !!(srvCfg.url && srvCfg.clave); }
+
+  async function srvLlamar(accion, datos, ms){
+    if(!srvActivo()) throw { code: "sin_servidor" };
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = setTimeout(function(){ if(ctrl) ctrl.abort(); }, ms || 25000);
+    var r;
+    try{
+      r = await fetch(srvCfg.url, { method: "POST", redirect: "follow", cache: "no-store",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(Object.assign({ accion: accion, clave: srvCfg.clave }, datos || {})),
+        signal: ctrl ? ctrl.signal : undefined });
+    }catch(e){ throw { code: "network", message: "sin conexión" }; }
+    finally{ clearTimeout(timer); }
+    var j;
+    try{ j = await r.json(); }catch(e){ throw { code: "network", message: "respuesta inválida (" + r.status + ")" }; }
+    if(!j || !j.ok) throw { code: (j && j.error) || "servidor", message: (j && j.detalle) || "" };
+    if(typeof j.seq === "number" && j.seq !== srvCfg.seq){ srvCfg.seq = j.seq; saveSrvCfg(); }
+    if(j.epoca) revisarEpoca(j.epoca);
+    return j;
+  }
+  // Si se reinició la numeración en el servidor, este equipo descarta su copia de cotizaciones viejas.
+  function revisarEpoca(ep){
+    if(srvCfg.epoca === ep) return;
+    var primera = !srvCfg.epoca;
+    srvCfg.epoca = ep; srvCfg.cursor = ""; saveSrvCfg();
+    if(primera) return;
+    var m = localMap(), n = {};
+    Object.keys(m).forEach(function(k){ if(m[k]._pend){ var r = m[k]; r.seq = null; r.numero = ""; n[k] = r; } });
+    saveLocalMap(n);
+    srvCfg.borrar = []; srvCfg.seq = 0; saveSrvCfg();
+    if(state.quote && state.quote.savedJson !== null && !(n[state.quote.id])){
+      state.quote = newQuoteMeta(); persist(); renderAll();
+    } else if(state.quote && n[state.quote.id]){ state.quote.seq = null; state.quote.pendiente = true; persist(); }
+    toast("La numeración se reinició desde tu Drive. Las cotizaciones de prueba se borraron de este equipo.", 6000);
+  }
+
+  var Store = { mode: srvActivo() ? "server" : "local", col: null, ready: null, syncing: null };
   function localMap(){
     try{ return JSON.parse(localStorage.getItem(LOCAL_QUOTES_KEY) || "{}") || {}; }catch(e){ return {}; }
   }
@@ -1583,7 +1668,7 @@
       Store.col = db.collection("data/users/" + uid);
       Store.mode = "cloud";
     }catch(e){ Store.mode = "local"; }
-  })().finally(updateQuoteBar);
+  })().finally(function(){ if(typeof updateQuoteBar === "function") updateQuoteBar(); });
   Store.list = async function(){
     await Store.ready;
     if(Store.mode === "cloud"){
@@ -1602,18 +1687,103 @@
     }
     return localMap()[id] || null;
   };
+  function recortar(rec){
+    // límite de tamaño por cotización: se recortan revisiones antiguas si hace falta
+    while(rec.historial && rec.historial.length && JSON.stringify(rec).length > 230000){ rec.historial.pop(); }
+    return rec;
+  }
   Store.put = async function(rec){
     await Store.ready;
-    // límite de tamaño por documento: se recortan revisiones antiguas si hace falta
-    while(rec.historial && rec.historial.length && JSON.stringify(rec).length > 230000){ rec.historial.pop(); }
-    if(Store.mode === "cloud"){ await Store.col.doc(rec.id).set(rec); return; }
-    var m = localMap(); m[rec.id] = rec; saveLocalMap(m);
+    recortar(rec);
+    if(Store.mode === "cloud"){ await Store.col.doc(rec.id).set(rec); return rec; }
+    var m = localMap();
+    if(Store.mode === "server"){
+      rec._pend = true;
+      m[rec.id] = rec; saveLocalMap(m);
+      try{
+        var j = await srvLlamar("guardar", { registro: rec });
+        return guardarDelServidor(j.registro);
+      }catch(e){
+        if(e && e.code === "network") return rec;      // sin internet: queda pendiente y se sube al volver
+        throw e;
+      }
+    }
+    m[rec.id] = rec; saveLocalMap(m);
+    return rec;
   };
   Store.del = async function(id){
     await Store.ready;
     if(Store.mode === "cloud"){ await Store.col.doc(id).delete(); return; }
-    var m = localMap(); delete m[id]; saveLocalMap(m);
+    var m = localMap(); var eraPend = m[id] && m[id]._pend && typeof m[id].seq !== "number"; delete m[id]; saveLocalMap(m);
+    if(Store.mode === "server" && !eraPend){
+      try{ await srvLlamar("eliminar", { id: id }); }
+      catch(e){ if(srvCfg.borrar.indexOf(id) === -1){ srvCfg.borrar.push(id); saveSrvCfg(); } }
+    }
   };
+  // Lo que devuelve el servidor reemplaza la copia local; si es la cotización abierta, toma su número.
+  function guardarDelServidor(r){
+    if(!r || !r.id) return r;
+    var m = localMap();
+    var local = m[r.id];
+    if(local && local._pend && local.updatedAt > r.updatedAt){
+      // hubo cambios locales después de este envío: se conservan, con el número ya asignado
+      local.seq = r.seq; local.numero = r.numero;
+      m[r.id] = local;
+    } else {
+      delete r._pend; m[r.id] = r;
+    }
+    saveLocalMap(m);
+    if(state.quote && state.quote.id === r.id && typeof r.seq === "number" && state.quote.seq !== r.seq){
+      var antes = state.quote.numero;
+      state.quote.seq = r.seq; state.quote.pendiente = false;
+      persist();
+      if(antes && antes !== state.quote.numero) toast("Cotización guardada en tu Drive con el número " + state.quote.numero, 4500);
+    } else if(state.quote && state.quote.id === r.id && state.quote.pendiente){
+      state.quote.pendiente = false; persist();
+    }
+    return m[r.id];
+  }
+  // Sube lo pendiente y trae lo guardado desde otros equipos.
+  Store.sync = function(){
+    if(Store.mode !== "server") return Promise.resolve(false);
+    if(Store.syncing) return Store.syncing;
+    Store.syncing = (async function(){
+      await srvLlamar("ping", {}, 15000);   // confirma conexión y época antes de subir nada
+      var m = localMap();
+      var pend = Object.keys(m).map(function(k){ return m[k]; }).filter(function(r){ return r._pend; })
+        .sort(function(a,b){ return String(a.createdAt).localeCompare(String(b.createdAt)); });
+      for(var i = 0; i < pend.length; i++){
+        var j = await srvLlamar("guardar", { registro: pend[i] });
+        guardarDelServidor(j.registro);
+      }
+      var borrar = srvCfg.borrar.slice();
+      for(var b = 0; b < borrar.length; b++){
+        await srvLlamar("eliminar", { id: borrar[b] });
+        srvCfg.borrar = srvCfg.borrar.filter(function(x){ return x !== borrar[b]; }); saveSrvCfg();
+      }
+      var res = await srvLlamar("listar", { desde: srvCfg.cursor || "" }, 45000);
+      var mm = localMap(), cambios = 0;
+      (res.registros || []).forEach(function(r){
+        var loc = mm[r.id];
+        if(loc && loc._pend) return;
+        if(r.eliminada){ if(loc){ delete mm[r.id]; cambios++; } return; }
+        mm[r.id] = r; cambios++;
+      });
+      saveLocalMap(mm);
+      srvCfg.cursor = res.cursor || srvCfg.cursor; saveSrvCfg();
+      // la cotización abierta pudo cambiar de número (si estaba pendiente)
+      if(state.quote && mm[state.quote.id] && typeof mm[state.quote.id].seq === "number" && state.quote.seq !== mm[state.quote.id].seq){
+        guardarDelServidor(mm[state.quote.id]);
+      }
+      return cambios;
+    })().finally(function(){
+      Store.syncing = null;
+      if(state.quote && typeof state.quote.seq !== "number"){ syncNumero(); try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){} }
+      updateQuoteBar();
+    });
+    return Store.syncing;
+  };
+  function pendientes(){ var m = localMap(); return Object.keys(m).filter(function(k){ return m[k]._pend; }).length; }
 
   // ---- barra de la cotización actual ----
   var qNumero = document.getElementById("qNumero");
@@ -1622,10 +1792,14 @@
   function updateQuoteBar(){
     if(!state.quote || !qNumero) return;
     qNumero.value = state.quote.numero || "asignando…";
+    qNumero.classList.toggle("provisional", modoServidor() && typeof state.quote.seq !== "number");
     document.getElementById("qRev").textContent = state.quote.rev ? ("Rev. " + state.quote.rev) : "Original";
     var st = document.getElementById("qStatus");
-    var where = Store.mode === "cloud" ? "en tu cuenta" : "en este equipo";
-    if(state.quote.savedJson === null){ st.textContent = "Sin guardar"; st.className = "qb-status dirty"; }
+    var where = Store.mode === "cloud" ? "en tu cuenta" : (Store.mode === "server" ? "en tu Drive" : "en este equipo");
+    var recLocal = Store.mode === "server" ? localMap()[state.quote.id] : null;
+    if(state.quote.savedJson === null){ st.textContent = Store.mode === "server" ? "Sin guardar · el número se confirma al guardar" : "Sin guardar"; st.className = "qb-status dirty"; }
+    else if(Store.mode === "server" && state.quote.pendiente && !isDirty()){ st.textContent = "Guardada en este equipo · número pendiente (sin internet)"; st.className = "qb-status dirty"; }
+    else if(Store.mode === "server" && recLocal && recLocal._pend && !isDirty()){ st.textContent = "Guardada en este equipo · se sube a tu Drive al volver internet"; st.className = "qb-status dirty"; }
     else if(isDirty()){ st.textContent = "Cambios sin guardar"; st.className = "qb-status dirty"; }
     else { st.textContent = "✓ Guardada " + where; st.className = "qb-status saved"; }
     document.getElementById("btnRevision").disabled = state.quote.savedJson === null;
@@ -1649,6 +1823,7 @@
   }
 
   async function guardarCotizacion(silent){
+    if(modoServidor()) return guardarEnServidor(silent);
     var existing = await Store.get(state.quote.id);
     if(!existing){
       // Cotización nueva: confirma que su número siga libre (p. ej. si se guardó otra desde otro equipo)
@@ -1669,15 +1844,46 @@
     if(!silent) toast("Cotización " + rec.numero + (rec.rev ? " Rev. " + rec.rev : "") + " guardada");
     return rec;
   }
+  async function guardarEnServidor(silent){
+    var existing = await Store.get(state.quote.id);
+    var rec = buildRecord(existing);
+    if(typeof state.quote.seq !== "number"){ rec.seq = null; rec.numero = ""; }
+    var guardado = await Store.put(rec);
+    var conNumero = guardado && typeof guardado.seq === "number";
+    if(conNumero) state.quote.seq = guardado.seq;
+    state.quote.pendiente = !conNumero;
+    state.quote.savedJson = JSON.stringify(rec.data);
+    state.quote.savedAt = rec.updatedAt;
+    persist();
+    if(!silent){
+      if(guardado && guardado._pend) toast(conNumero
+        ? "Sin internet: cambios guardados en este equipo. Se suben a tu Drive al volver la conexión."
+        : "Sin internet: guardada en este equipo. Recibirá su número al volver la conexión.", 5000);
+      else toast("Cotización " + state.quote.numero + (state.quote.rev ? " Rev. " + state.quote.rev : "") + " guardada en tu Drive");
+    }
+    return guardado;
+  }
   // Antes de exportar, imprimir o enviar, la cotización queda guardada en el historial.
   async function autoGuardar(){
     var hasContent = state.lines.length > 0 || clienteActual();
-    if(!hasContent || !isDirty()) return;
-    try{ await guardarCotizacion(true); }catch(e){ /* no bloquea la exportación */ }
+    if(hasContent && isDirty()){
+      try{ await guardarCotizacion(true); }catch(e){ /* no bloquea la exportación */ }
+    }
+    if(modoServidor() && hasContent && typeof state.quote.seq !== "number"){
+      try{ await Store.sync(); }catch(e){}
+      if(typeof state.quote.seq !== "number" &&
+         !confirm("Esta cotización todavía no tiene número definitivo porque no hay conexión con tu Drive.\n\n¿Generar el documento de todas formas? Saldrá con el número PENDIENTE.")){
+        throw { cancelado: true };
+      }
+    }
   }
 
   async function nuevaRevision(){
     if(state.quote.savedJson === null){ alert("Primero guarda la cotización."); return; }
+    if(modoServidor() && typeof state.quote.seq !== "number"){
+      try{ await Store.sync(); }catch(e){}
+      if(typeof state.quote.seq !== "number"){ alert("Esta cotización todavía no tiene número (sin conexión con tu Drive). Conéctate a internet para crear la revisión."); return; }
+    }
     var existing = await Store.get(state.quote.id);
     if(!existing){ await guardarCotizacion(); return; }
     var hist = existing.historial || [];
@@ -1760,10 +1966,24 @@
     list.innerHTML = '<div class="q-empty">Cargando…</div>';
     document.getElementById("qStoreInfo").textContent = Store.mode === "cloud"
       ? "Guardadas en tu cuenta: las ves desde cualquier dispositivo con este enlace."
-      : "Guardadas en este equipo y navegador.";
+      : (Store.mode === "server" ? "Guardadas en tu Google Drive: las ves en todos tus equipos." : "Guardadas en este equipo y navegador.");
     try{
       cacheLista = await Store.list();
       pintarLista();
+      if(Store.mode === "server"){
+        var info = document.getElementById("qStoreInfo");
+        info.textContent = "Actualizando desde tu Drive…";
+        try{
+          await Store.sync();
+          info.textContent = "Guardadas en tu Google Drive: las ves en todos tus equipos.";
+        }catch(e){
+          info.textContent = e && e.code === "network"
+            ? "Sin internet: se muestran las guardadas en este equipo." + (pendientes() ? " " + pendientes() + " pendiente(s) de subir." : "")
+            : "No se pudo conectar con tu Drive (" + (e && e.code) + ").";
+        }
+        cacheLista = await Store.list();
+        pintarLista();
+      }
     }catch(e){
       list.innerHTML = '<div class="q-empty">No se pudo cargar el historial (' + escapeHtml(e && (e.code || e.message) || "error") + '). Revisa tu conexión e intenta de nuevo.</div>';
     }
@@ -1787,7 +2007,7 @@
       item.innerHTML =
         '<div class="q-top"><div><div class="q-title">' + escapeHtml(r.cliente || "(sin nombre de cliente)") +
           '<span class="q-badge' + (r.tipo === "gobierno" ? " gob" : "") + '">' + (r.tipo === "gobierno" ? "Gobierno" : "Privado") + '</span></div>' +
-          '<div class="q-meta">N° ' + escapeHtml(r.numero) + ' · ' + (r.rev ? "Rev. " + r.rev : "Original") + ' · ' + escapeHtml(fecha) +
+          '<div class="q-meta">N° ' + escapeHtml(r.numero || "PENDIENTE") + (r._pend ? ' · <span style="color:#b45309">sin subir</span>' : '') + ' · ' + (r.rev ? "Rev. " + r.rev : "Original") + ' · ' + escapeHtml(fecha) +
           (r.id === state.quote.id ? ' · <b>abierta ahora</b>' : '') + '</div></div>' +
         '<div class="q-total">' + fmtMoney(r.total) + '</div></div>';
       var acts = document.createElement("div"); acts.className = "q-actions";
@@ -1972,6 +2192,8 @@
     if(c === "tool_error") return "Google Sheets no pudo leer la hoja. Revisa el enlace o ID en ⚙.";
     if(c === "server_unavailable" || c === "upstream_error") return "Google Sheets no respondió. Intenta de nuevo en un momento.";
     if(c === "not_published" || c === "http") return "El enlace publicado no es válido o la hoja no está publicada como CSV. Revísalo en ⚙.";
+    if(c === "clave") return "Tu Drive rechazó la conexión (clave incorrecta). Vuelve a pegar el enlace de conexión en ⚙.";
+    if(c === "servidor") return "El servidor de tu Drive respondió con un error" + (e.message ? ": " + e.message : "") + ". Se mantiene la lista guardada.";
     if(c === "no_compartida" || c === "sin_acceso") return "Google no dejó leer la hoja desde este archivo. Abre la hoja en Drive › Compartir › Acceso general › \"Cualquier persona con el enlace\" (Lector), y vuelve a sincronizar. Si no tienes internet, se mantiene la lista guardada.";
     if(e instanceof TypeError || c === "network") return "Sin conexión a internet o enlace no publicado. Se mantiene la lista guardada.";
     return "No se pudo sincronizar (" + (c || (e && e.message) || "error") + "). Se mantiene la lista guardada.";
@@ -1988,6 +2210,10 @@
       var mcp = await useCap("mcp");
       if(mcp){
         rows = await leerHojaConConector(mcp);
+      } else if(srvActivo()){
+        // con el servidor de tu Drive la hoja se lee completa y sin interpretaciones
+        rows = (await srvLlamar("catalogo", {}, 90000)).filas;
+        srvCfg.catalogoOk = true; saveSrvCfg();
       } else {
         // archivo descargado / app: se lee la misma hoja por la consulta de Google
         var hojaId = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
@@ -2013,6 +2239,11 @@
   }
   function abrirConfigDrive(){
     var idActual = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
+    document.getElementById("cfgSrvBox").style.display = IS_WEB ? "none" : "";
+    document.getElementById("cfgSrv").value = "";
+    document.getElementById("cfgSrvEstado").innerHTML = srvActivo()
+      ? "✓ Conectado: tus cotizaciones se guardan en tu Google Drive con numeración única. Deja el campo vacío para no cambiarlo."
+      : "Sin conexión: las cotizaciones se guardan solo en este equipo. Pega el enlace de conexión que te dio Claude.";
     document.getElementById("cfgSheet").value = idActual ? "https://docs.google.com/spreadsheets/d/" + idActual + "/edit" : "";
 
     document.getElementById("cfgAuto").checked = !!driveCfg.auto;
@@ -2023,6 +2254,16 @@
   document.getElementById("cfgCancel").addEventListener("click", function(){ cerrarModal("driveModal"); });
   document.getElementById("cfgSave").addEventListener("click", function(){
     var sh = document.getElementById("cfgSheet").value.trim();
+    var conexion = document.getElementById("cfgSrv").value.trim();
+    if(conexion){
+      var c = leerEnlaceConfig(conexion);
+      if(!c || !c.srv || !c.k){ alert("Ese no es el enlace de conexión completo. Cópialo entero (empieza con https://gemanuele-canon.github.io/cotizador/?hoja=…) y pégalo de nuevo."); return; }
+      srvCfg.url = c.srv; srvCfg.clave = c.k; srvCfg.cursor = ""; srvCfg.epoca = ""; srvCfg.catalogoOk = false; saveSrvCfg();
+      if(c.hoja){ driveCfg.sheet = c.hoja; driveCfg.lastOk = null; saveDriveCfg(); }
+      alert("Conexión guardada. El cotizador se va a recargar para conectarse con tu Drive.");
+      location.reload();
+      return;
+    }
     if(sh && !sheetIdFrom(sh)){ alert("Ese enlace no parece de una Hoja de Google."); return; }
     driveCfg.sheet = sheetIdFrom(sh) || DEFAULT_SHEET_ID;
     if(!driveCfg.sheet){ alert("Pega el enlace de tu Hoja de Google con la lista de precios."); return; }
@@ -2037,6 +2278,7 @@
   (function autoSync(){
     if(!driveCfg.auto) return;
     var reciente = driveCfg.lastOk && (Date.now() - new Date(driveCfg.lastOk).getTime() < 30*60*1000);
+    if(srvActivo() && !srvCfg.catalogoOk) reciente = false;   // primera vez con el servidor: trae la lista completa
     if(reciente) return;
     if(IS_WEB){ if(driveCfg.lastOk) setTimeout(function(){ sincronizarDrive(false); }, 1500); }
     else if((driveCfg.lastOk || DATA.length === 0) && (sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID) && navigator.onLine !== false){
@@ -2166,6 +2408,7 @@
       toast("La proforma " + fname + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 7000);
     }catch(err){
       if(waTab && !waTab.closed && waTab.location.href === "about:blank"){ try{ waTab.close(); }catch(e){} }
+      if(err && err.cancelado) return;
       alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
     }finally{
       btn.disabled = false; btn.textContent = txtBtn;
@@ -2182,6 +2425,7 @@
       // Cotización aún no guardada: siempre con la fecha de hoy (la de la computadora)
       ponerFechaDeHoy();
       if(typeof state.quote.seq !== "number"){ state.quote.seq = null; state.quote.numero = ""; }
+      if(modoServidor() && !localMap()[state.quote.id]){ state.quote.seq = null; state.quote.pendiente = false; }
     } else if(fechaCotizacion() !== todayISO() && !isDirty()){
       // La que quedó en pantalla ya está guardada y es de otro día: se empieza una nueva con la
       // fecha de hoy. La anterior sigue en "Mis cotizaciones".
@@ -2195,6 +2439,19 @@
   })();
   renderAll();
   if(state.quote.seq === null) asignarNumero();
+  if(modoServidor()){
+    // Primera vez con el servidor: lo guardado antes solo en este equipo se sube a tu Drive
+    if(!srvCfg.migrado){
+      var mLoc = localMap();
+      Object.keys(mLoc).forEach(function(k){ if(!mLoc[k].srvAt) mLoc[k]._pend = true; });
+      saveLocalMap(mLoc);
+      srvCfg.migrado = true; saveSrvCfg();
+    }
+    var sincronizarCot = function(){ if(navigator.onLine !== false) Store.sync().catch(function(){}); };
+    setTimeout(sincronizarCot, 1200);
+    window.addEventListener("online", sincronizarCot);
+    document.addEventListener("visibilitychange", function(){ if(!document.hidden) sincronizarCot(); });
+  }
 
   // Si el cotizador queda abierto y cambia el día, la cotización en curso (sin guardar) toma la nueva fecha.
   var diaActual = todayISO();
