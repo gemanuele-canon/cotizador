@@ -1279,7 +1279,7 @@
       var b = this, t0 = b.textContent;
       b.disabled = true; b.textContent = "Preparando PDF…";
       autoGuardar().then(generarPdfBlob).then(function(blob){
-        return offerDownload(nombreArchivo() + ".pdf", blob);
+        return offerDownload(nombreArchivo() + ".pdf", blob).then(function(){ archivarEnDrive({ pdf: blob }); });
       }).catch(function(err){
         if(err && err.cancelado) return;
         alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
@@ -1293,6 +1293,7 @@
       setTimeout(function(){
         window.print();
         setTimeout(function(){ document.title = tituloOriginal; }, 1500);
+        archivarEnDrive({});
       }, 80);
     }).catch(function(){ /* cancelado */ });
   });
@@ -1418,6 +1419,11 @@
 
   async function exportExcel(){
     await autoGuardar();
+    var blob = await generarExcelBlob();
+    await offerDownload(nombreArchivo() + ".xlsx", blob);
+    archivarEnDrive({ xlsx: blob });
+  }
+  async function generarExcelBlob(){
     var tpl = window.PROFORMA_TEMPLATES && window.PROFORMA_TEMPLATES[state.tipo === "gobierno" ? "gobierno" : "privado"];
     if(!tpl || !window.ProformaExcel) throw new Error("No se encontró la plantilla de proforma.");
     var wb = new ExcelJS.Workbook();
@@ -1437,8 +1443,7 @@
       embed: embed
     });
     var buf = await wb.xlsx.writeBuffer();
-    var blob = new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-    await offerDownload(nombreArchivo() + ".xlsx", blob);
+    return new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   }
 
   async function offerDownload(fname, blob){
@@ -1645,6 +1650,7 @@
     if(!j || !j.ok) throw { code: (j && j.error) || "servidor", message: (j && j.detalle) || "" };
     if(j.seqs && JSON.stringify(j.seqs) !== JSON.stringify(srvCfg.seqs || {})){ srvCfg.seqs = j.seqs; saveSrvCfg(); }
     if(j.epoca) revisarEpoca(j.epoca);
+    if(typeof j.archivos === "boolean" && j.archivos !== !!srvCfg.archivos){ srvCfg.archivos = j.archivos; saveSrvCfg(); }
     return j;
   }
   // Si se reinició la numeración en el servidor, este equipo descarta su copia de cotizaciones viejas.
@@ -2409,6 +2415,7 @@
           try{
             await navigator.share({ files: [file], text: msg, title: fname });
             toast("Listo: la proforma se envió a la app que elegiste.");
+            archivarEnDrive({ pdf: blob });
             return;
           }catch(e){ if(e && e.name === "AbortError") return; }
         }
@@ -2426,6 +2433,7 @@
         document.body.appendChild(a); a.click(); a.remove();
       }
       toast("La proforma " + fname + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 7000);
+      archivarEnDrive({ pdf: blob });
     }catch(err){
       if(waTab && !waTab.closed && waTab.location.href === "about:blank"){ try{ waTab.close(); }catch(e){} }
       if(err && err.cancelado) return;
@@ -2434,6 +2442,85 @@
       btn.disabled = false; btn.textContent = txtBtn;
     }
   });
+
+  // ---------- copia del PDF y el Excel en la carpeta de Drive (Año › Mes) ----------
+  // Se hace cada vez que generas el PDF, el Excel o lo envías por WhatsApp. Si no hay internet,
+  // queda en cola en este equipo y se sube al volver la conexión.
+  var Cola = (function(){
+    var dbp = null;
+    function db(){
+      if(dbp) return dbp;
+      dbp = new Promise(function(res, rej){
+        var r = indexedDB.open("cotizador_canon", 1);
+        r.onupgradeneeded = function(){ r.result.createObjectStore("subidas", { keyPath: "clave" }); };
+        r.onsuccess = function(){ res(r.result); };
+        r.onerror = function(){ rej(r.error); };
+      });
+      return dbp;
+    }
+    function tx(modo, fn){
+      return db().then(function(d){ return new Promise(function(res, rej){
+        var t = d.transaction("subidas", modo), st = t.objectStore("subidas"), out;
+        var q = fn(st); if(q) q.onsuccess = function(){ out = q.result; };
+        t.oncomplete = function(){ res(out); }; t.onerror = function(){ rej(t.error); };
+      }); });
+    }
+    return {
+      poner: function(item){ return tx("readwrite", function(st){ return st.put(item); }); },
+      todas: function(){ return tx("readonly", function(st){ return st.getAll(); }); },
+      quitar: function(clave){ return tx("readwrite", function(st){ return st.delete(clave); }); }
+    };
+  })();
+  function blobABase64(blob){
+    return new Promise(function(res, rej){
+      var fr = new FileReader();
+      fr.onload = function(){ var s = String(fr.result); res(s.substring(s.indexOf(",") + 1)); };
+      fr.onerror = function(){ rej(fr.error); };
+      fr.readAsDataURL(blob);
+    });
+  }
+  var archivando = Promise.resolve();
+  function archivarEnDrive(tengo){
+    if(!modoServidor() || !srvCfg.archivos) return;
+    if(typeof state.quote.seq !== "number") return;          // sin número definitivo no se archiva
+    var numero = state.quote.numero, nombre = nombreArchivo();
+    archivando = archivando.then(async function(){
+      try{
+        if(state.quote.numero !== numero || nombreArchivo() !== nombre) return;   // cambió la cotización en pantalla
+        var pdf = tengo.pdf || await generarPdfBlob();
+        var xlsx = tengo.xlsx || await generarExcelBlob();
+        await Cola.poner({ clave: nombre, numero: numero, nombre: nombre, creado: new Date().toISOString(), archivos: [
+          { ext: "pdf",  mime: "application/pdf", base64: await blobABase64(pdf) },
+          { ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: await blobABase64(xlsx) }
+        ]});
+      }catch(e){ console.warn("No se pudo preparar la copia para Drive", e); return; }
+      await subirPendientes(true);
+    });
+  }
+  var subiendo = null;
+  function subirPendientes(avisar){
+    if(!modoServidor()) return Promise.resolve();
+    if(subiendo) return subiendo;
+    subiendo = (async function(){
+      var items = [];
+      try{ items = await Cola.todas(); }catch(e){ return; }
+      items.sort(function(a,b){ return String(a.creado).localeCompare(String(b.creado)); });
+      for(var i = 0; i < items.length; i++){
+        var it = items[i];
+        try{
+          var j = await srvLlamar("archivar", { numero: it.numero, nombre: it.nombre, archivos: it.archivos }, 90000);
+          await Cola.quitar(it.clave);
+          if(j.archivado && avisar) toast("Copia guardada en Drive: " + j.carpeta, 3500);
+        }catch(e){
+          if(e && e.code === "network"){ if(avisar) toast("Sin internet: el PDF y el Excel se guardarán en Drive al volver la conexión.", 4500); break; }
+          console.warn("Drive rechazó el archivo", e);
+          if(avisar) toast("No se pudo guardar la copia en Drive (" + (e && (e.message || e.code)) + "). Se reintentará.", 5000);
+          break;
+        }
+      }
+    })().finally(function(){ subiendo = null; });
+    return subiendo;
+  }
 
   // ---------- init ----------
   function ponerFechaDeHoy(){
@@ -2467,7 +2554,7 @@
       saveLocalMap(mLoc);
       srvCfg.migrado = true; saveSrvCfg();
     }
-    var sincronizarCot = function(){ if(navigator.onLine !== false) Store.sync().catch(function(){}); };
+    var sincronizarCot = function(){ if(navigator.onLine !== false){ Store.sync().catch(function(){}); subirPendientes(false); } };
     setTimeout(sincronizarCot, 1200);
     window.addEventListener("online", sincronizarCot);
     document.addEventListener("visibilitychange", function(){ if(!document.hidden) sincronizarCot(); });
