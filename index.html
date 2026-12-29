@@ -1897,6 +1897,13 @@
       try{ await Store.sync(); }catch(e){}
       if(typeof state.quote.seq !== "number"){ alert("Esta cotización todavía no tiene número (sin conexión con tu Drive). Conéctate a internet para crear la revisión."); return; }
     }
+    if(isDirty()){
+      var actual = state.quote.rev ? "la Rev. " + state.quote.rev : "la versión original";
+      var nueva = "la Rev. " + ((state.quote.rev || 0) + 1);
+      if(!confirm("Tienes cambios sin guardar en " + actual + ".\n\n¿Guardarlos en " + actual + " antes de crear " + nueva + "?\n\nAceptar: se guardan en " + actual + " y se crea " + nueva + ".\nCancelar: no se crea la revisión todavía.")) return;
+      try{ await guardarCotizacion(true); }
+      catch(e){ alert("No se pudo guardar: " + (e && e.message ? e.message : e)); return; }
+    }
     var existing = await Store.get(state.quote.id);
     if(!existing){ await guardarCotizacion(); return; }
     var hist = existing.historial || [];
