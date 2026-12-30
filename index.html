@@ -814,6 +814,9 @@
         inp.type = f.type || "text";
         inp.value = current;
         inp.addEventListener("input", function(){ setVal(tipo, f.k, inp.value); });
+        if(f.k === (tipo === "gobierno" ? "entidad" : "cotizadoA")){
+          inp.addEventListener("change", function(){ revisarCambioCliente(inp, tipo); });
+        }
       }
       wrap.appendChild(lbl);
       wrap.appendChild(inp);
@@ -1166,6 +1169,32 @@
     renderLines();
   });
   // ---------- nombre del archivo (PDF / Excel) a partir del cliente ----------
+  // Protección: cambiar el cliente de una cotización ya guardada suele significar "quiero una nueva".
+  var avisoClienteVisto = {};
+  function revisarCambioCliente(inp, tipo){
+    if(!state.quote || state.quote.savedJson === null || avisoClienteVisto[state.quote.id]) return;
+    var guardada; try{ guardada = JSON.parse(state.quote.savedJson); }catch(e){ return; }
+    if(!guardada) return;
+    var tg = guardada.tipo === "gobierno" ? "gobierno" : "privado";
+    var antes = String((((guardada.values || {})[tg]) || {})[tg === "gobierno" ? "entidad" : "cotizadoA"] || "").trim();
+    var ahora = String(inp.value || "").trim();
+    var norm = function(x){ return x.toLowerCase().replace(/\s+/g, " "); };
+    if(!antes || norm(antes) === norm(ahora)) return;
+    var num = String(state.quote.numero || "").replace(/^C-\d{4}-\d{2}-/, "");
+    if(confirm("Estás cambiando el cliente de la " + num + " (" + antes + ").\n\n¿Quieres crear una cotización nueva en lugar de modificar esta?\n\n" +
+               "Aceptar: se crea una cotización nueva con lo que tienes en pantalla y la " + num + " queda intacta.\n" +
+               "Cancelar: sigues modificando la " + num + " (por ejemplo, para corregir el nombre).")){
+      var d = JSON.parse(JSON.stringify(quoteData()));
+      ["privado","gobierno"].forEach(function(t){ if(d.values && d.values[t]) d.values[t].fecha = todayISO(); });
+      aplicarDatos(d, newQuoteMeta());
+      asignarNumero().then(function(){
+        toast("Cotización nueva para " + (ahora || "el nuevo cliente") + ". La " + num + " de " + antes + " quedó intacta. Guárdala cuando esté lista.", 6000);
+      });
+    } else {
+      avisoClienteVisto[state.quote.id] = true;
+    }
+  }
+
   function clienteActual(){
     var vals = state.values[state.tipo] || {};
     return (state.tipo === "gobierno" ? vals.entidad : vals.cotizadoA) || "";
