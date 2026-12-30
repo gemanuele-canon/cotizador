@@ -1,8 +1,8 @@
 // Cotizador Canon: archivos de la app guardados en el teléfono (funciona sin internet).
-const VERSION = "cotizador-20261230115544";
+const VERSION = "cotizador-20261230123120";
 const FILES = ["./", "./index.html", "./data.js", "./manifest.webmanifest", "./exceljs.min.js", "./logo.js", "./templates.js", "./proforma-excel.js", "./html2canvas.min.js", "./jspdf.umd.min.js", "./icon-180.png", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
