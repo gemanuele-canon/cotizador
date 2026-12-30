@@ -144,6 +144,9 @@
   .dd-desc{font-size:13.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .dd-meta{font-size:11.5px;color:var(--muted);}
   .dd-price{font-size:13.5px;font-weight:700;color:var(--canon-red);white-space:nowrap;}
+  .dd-stock{font-size:11.5px;font-weight:600;margin-top:1px;}
+  .stk-ok{color:#15803d;} .stk-no{color:#b91c1c;} .stk-tr{color:#b45309;}
+  .col-stock{font-size:11px;font-weight:600;margin-top:2px;}
   .dd-empty{padding:14px;color:var(--muted);font-size:13px;text-align:center;}
 
   table.items{width:100%;border-collapse:collapse;font-size:13px;}
@@ -550,6 +553,9 @@
       var when = catalogMeta.updatedAt ? new Date(catalogMeta.updatedAt).toLocaleString("es-PA") : "";
       el.innerHTML = "<b>"+n+"</b> productos · catálogo actualizado por ti"+(when?" el "+when:"");
     }
+    if(typeof INV !== "undefined" && INV && INV.hay){
+      el.innerHTML += "<br>📦 Inventario W1 · W2 · W6 del " + escapeHtml(INV.fecha || "último correo");
+    }
   }
 
   function fmtMoney(n){
@@ -899,7 +905,8 @@
       row.className = "dd-item" + (idx === ddSelIndex ? " sel" : "");
       row.innerHTML =
         "<div class='dd-main'><div class='dd-desc'>"+escapeHtml(item.desc)+"</div>" +
-        "<div class='dd-meta'>"+escapeHtml(item.codigo)+(item.categoria ? " · "+escapeHtml(item.categoria) : "")+"</div></div>" +
+        "<div class='dd-meta'>"+escapeHtml(item.codigo)+(item.categoria ? " · "+escapeHtml(item.categoria) : "")+"</div>" +
+        stockHtml(item.codigo, 0, true) + "</div>" +
         "<div class='dd-price'>"+fmtMoney(priceOf(item))+"</div>";
       row.addEventListener("mousedown", function(e){
         e.preventDefault();
@@ -918,6 +925,58 @@
     return (s||"").toString().replace(/[&<>"']/g, function(c){
       return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
     });
+  }
+
+  // ---------- inventario (W1, W2 y W6) ----------
+  // Solo se muestra en pantalla: no sale en el PDF ni en el Excel.
+  var INV_KEY = "canon_inventario_v1";
+  var INV = { fecha: "", exacto: {}, base: {} };
+  function prepararInventario(inv){
+    var ex = {}, ba = {};
+    ((inv && inv.items) || []).forEach(function(it){
+      var c = String(it[0]).trim().toUpperCase();
+      var d = { w1: +it[1] || 0, w2: +it[2] || 0, w6: +it[3] || 0, tr: +it[4] || 0, codigo: String(it[0]).trim() };
+      d.disp = d.w1 + d.w2 + d.w6;
+      ex[c] = d;
+      var b = c.slice(0, 8);
+      if(!ba[b]) ba[b] = [];
+      ba[b].push(d);
+    });
+    INV = { fecha: (inv && inv.fecha) || "", exacto: ex, base: ba, hay: !!(inv && inv.items && inv.items.length) };
+  }
+  function guardarInventario(inv){
+    if(!inv || !inv.items) return;
+    try{ localStorage.setItem(INV_KEY, JSON.stringify(inv)); }catch(e){}
+    prepararInventario(inv);
+    renderCatalogStatus();
+  }
+  try{ prepararInventario(JSON.parse(localStorage.getItem(INV_KEY) || "null")); }catch(e){}
+  // Stock de un código; si no aparece tal cual, se buscan variantes del mismo producto (mismos 8 primeros caracteres)
+  function stockDe(codigo){
+    if(!INV.hay) return null;
+    var c = String(codigo || "").trim().toUpperCase();
+    if(!c) return null;
+    var d = INV.exacto[c];
+    if(d && (d.disp || d.tr)) return { disp: d.disp, w1: d.w1, w2: d.w2, w6: d.w6, tr: d.tr, variante: null };
+    var vs = (INV.base[c.slice(0, 8)] || []).filter(function(x){ return x.disp || x.tr; });
+    if(c.length >= 8 && vs.length){
+      var t = { disp: 0, w1: 0, w2: 0, w6: 0, tr: 0, variante: vs.map(function(x){ return x.codigo; }).join(", ") };
+      vs.forEach(function(x){ t.disp += x.disp; t.w1 += x.w1; t.w2 += x.w2; t.w6 += x.w6; t.tr += x.tr; });
+      return t;
+    }
+    return { disp: 0, w1: 0, w2: 0, w6: 0, tr: 0, variante: null };
+  }
+  function stockHtml(codigo, cant, enLista){
+    var s = stockDe(codigo);
+    if(!s) return "";
+    var tr = s.tr ? " <span class='stk-tr'>· " + s.tr + " en tránsito</span>" : "";
+    var bod = [];
+    if(s.w1) bod.push("W1 " + s.w1); if(s.w2) bod.push("W2 " + s.w2); if(s.w6) bod.push("W6 " + s.w6);
+    var vari = s.variante ? " (código " + escapeHtml(s.variante) + ")" : "";
+    var cls = enLista ? "dd-stock" : "";
+    if(!s.disp) return "<div class='" + cls + "'><span class='stk-no'>Sin stock" + vari + "</span>" + tr + "</div>";
+    var falta = !enLista && cant > s.disp ? " <span class='stk-no'>⚠ pides " + cant + ", hay " + s.disp + "</span>" : "";
+    return "<div class='" + cls + "'><span class='stk-ok'>Stock " + s.disp + "</span> <span style='color:var(--muted);font-weight:500'>(" + bod.join(" · ") + ")" + vari + "</span>" + tr + falta + "</div>";
   }
 
   var searchTimer = null;
@@ -980,7 +1039,7 @@
 
       var tdCod = document.createElement("td"); tdCod.className="col-codigo";
       var inCod = document.createElement("input"); inCod.value = line.codigo;
-      inCod.addEventListener("input", function(){ line.codigo = inCod.value; persist(); });
+      inCod.addEventListener("input", function(){ line.codigo = inCod.value; persist(); if(typeof stk !== "undefined") stk.innerHTML = stockHtml(line.codigo, line.cant, false); });
       tdCod.appendChild(inCod);
 
       var tdDesc = document.createElement("td");
@@ -991,10 +1050,13 @@
         var cat = document.createElement("div"); cat.className="col-cat"; cat.textContent = line.categoria;
         tdDesc.appendChild(cat);
       }
+      var stk = document.createElement("div"); stk.className = "col-stock";
+      stk.innerHTML = stockHtml(line.codigo, line.cant, false);
+      tdDesc.appendChild(stk);
 
       var tdCant = document.createElement("td"); tdCant.className="col-cant";
       var inCant = document.createElement("input"); inCant.type="number"; inCant.min="0"; inCant.value = line.cant;
-      inCant.addEventListener("input", function(){ line.cant = Number(inCant.value)||0; persist(); renderTotalsAndLineTotal(tr, line); });
+      inCant.addEventListener("input", function(){ line.cant = Number(inCant.value)||0; persist(); renderTotalsAndLineTotal(tr, line); stk.innerHTML = stockHtml(line.codigo, line.cant, false); });
       tdCant.appendChild(inCant);
 
       var tdPrecio = document.createElement("td"); tdPrecio.className="col-precio";
@@ -2343,6 +2405,7 @@
         var resCat = await srvLlamar("catalogo", {}, 90000);
         rows = resCat.filas;
         var agregadosSrv = resCat.agregados || [];
+        if(resCat.inventario) guardarInventario(resCat.inventario);
         srvCfg.catalogoOk = true; saveSrvCfg();
       } else {
         // archivo descargado / app: se lee la misma hoja por la consulta de Google
