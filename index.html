@@ -485,7 +485,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20261230123120";
+<script>window.APP_VERSION = "20261230123944";
 (function(){
   "use strict";
 
@@ -958,13 +958,23 @@
     if(!c) return null;
     var d = INV.exacto[c];
     if(d && (d.disp || d.tr)) return { disp: d.disp, w1: d.w1, w2: d.w2, w6: d.w6, tr: d.tr, variante: null };
-    var vs = (INV.base[c.slice(0, 8)] || []).filter(function(x){ return x.disp || x.tr; });
+    // variantes del mismo producto, sin contar las que tienen su propia fila en la lista de precios (se verían dos veces)
+    var enLista = codigosCatalogo();
+    var vs = (INV.base[c.slice(0, 8)] || []).filter(function(x){ return (x.disp || x.tr) && !enLista[x.codigo.toUpperCase()]; });
     if(c.length >= 8 && vs.length){
       var t = { disp: 0, w1: 0, w2: 0, w6: 0, tr: 0, variante: vs.map(function(x){ return x.codigo; }).join(", ") };
       vs.forEach(function(x){ t.disp += x.disp; t.w1 += x.w1; t.w2 += x.w2; t.w6 += x.w6; t.tr += x.tr; });
       return t;
     }
     return { disp: 0, w1: 0, w2: 0, w6: 0, tr: 0, variante: null };
+  }
+  var _codCat = { ref: null, set: {} };
+  function codigosCatalogo(){
+    if(_codCat.ref !== DATA){
+      var m = {}; DATA.forEach(function(it){ m[String(it.codigo || "").trim().toUpperCase()] = true; });
+      _codCat = { ref: DATA, set: m };
+    }
+    return _codCat.set;
   }
   function stockHtml(codigo, cant, enLista){
     var s = stockDe(codigo);
