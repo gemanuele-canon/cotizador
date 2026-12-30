@@ -510,7 +510,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20261230151132";
+<script>window.APP_VERSION = "20261230152223";
 (function(){
   "use strict";
 
@@ -2484,9 +2484,9 @@
     var idActual = sheetIdFrom(driveCfg.sheet) || DEFAULT_SHEET_ID;
     document.getElementById("cfgSrvBox").style.display = IS_WEB ? "none" : "";
     document.getElementById("cfgSrv").value = "";
-    document.getElementById("cfgSrvEstado").innerHTML = srvActivo()
+    document.getElementById("cfgSrvEstado").innerHTML = (srvActivo()
       ? "✓ Conectado: tus cotizaciones se guardan en tu Google Drive con numeración única. Deja el campo vacío para no cambiarlo."
-      : "Sin conexión: las cotizaciones se guardan solo en este equipo. Pega el enlace de conexión que te dio Claude."
+      : "Sin conexión: las cotizaciones se guardan solo en este equipo. Pega el enlace de conexión que te dio Claude.")
       + (window.APP_VERSION ? "<br><span style='opacity:.7'>Versión de la app: " + window.APP_VERSION + "</span>" : "");
     document.getElementById("cfgSheet").value = idActual ? "https://docs.google.com/spreadsheets/d/" + idActual + "/edit" : "";
 
