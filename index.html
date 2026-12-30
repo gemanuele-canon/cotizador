@@ -346,6 +346,7 @@
     <div class="modal">
       <h3>Agregar o corregir un producto</h3>
       <p>Si el código ya existe en el catálogo, se actualiza su precio y descripción. Si no existe, se agrega como nuevo.</p>
+      <p id="mDestino" style="font-size:12px;color:var(--muted);margin-top:-4px;"></p>
       <div class="field"><label>Código</label><input type="text" id="mCodigo"></div>
       <div class="field"><label>Descripción</label><input type="text" id="mDesc"></div>
       <div class="row2">
@@ -354,6 +355,7 @@
       </div>
       <div class="field"><label>Categoría (opcional)</label><input type="text" id="mCategoria"></div>
       <div class="actions">
+        <button class="btn ghost" id="mQuitar" style="display:none;color:#b91c1c;margin-right:auto;">Quitar de agregados</button>
         <button class="btn ghost" id="mCancel">Cancelar</button>
         <button class="btn primary" id="mSave">Guardar en catálogo</button>
       </div>
@@ -1402,6 +1404,10 @@
     document.getElementById("mPanama").value = "";
     document.getElementById("mZona").value = "";
     document.getElementById("mCategoria").value = "";
+    document.getElementById("mQuitar").style.display = "none";
+    document.getElementById("mDestino").textContent = modoServidor()
+      ? "Se guarda en tu Drive (pestaña \"Agregados\" de la lista de precios) y aparece en todos tus equipos."
+      : "Sin conexión con tu Drive: el cambio queda solo en este equipo y se pierde en la próxima sincronización.";
     productModal.classList.add("show");
     document.getElementById("mCodigo").focus();
   });
@@ -1422,14 +1428,80 @@
       comentario: "",
       categoria: categoria
     };
-    var items = DATA.slice();
-    var ncod = normalize(codigo);
-    var idx = items.findIndex(function(it){ return normalize(it.codigo) === ncod; });
-    if(idx >= 0){ items[idx] = Object.assign({}, items[idx], nuevo); }
-    else { items.push(nuevo); }
-    setCatalog(items, {source:"actualizado", updatedAt: new Date().toISOString()}, true);
+    if(modoServidor()){ nuevo.agregado = true; delete nuevo.comentario; }
+    var items = mezclarAgregados(DATA.slice(), [nuevo]);
+    setCatalog(items, Object.assign({}, catalogMeta || {}, { updatedAt: new Date().toISOString() }), true);
     productModal.classList.remove("show");
+    if(!modoServidor()) return;
+    var prod = { codigo: nuevo.codigo, desc: nuevo.desc, panama: nuevo.panama, zonaLibre: nuevo.zonaLibre, categoria: nuevo.categoria };
+    encolarProducto({ op: "poner", producto: prod });
+    subirProductosPend(true);
   });
+  // al escribir un código que ya existe, se cargan sus datos para corregirlos
+  document.getElementById("mCodigo").addEventListener("change", function(){
+    var ncod = normalize(this.value.trim());
+    var it = DATA.find(function(x){ return normalize(x.codigo) === ncod; });
+    document.getElementById("mQuitar").style.display = (it && it.agregado && modoServidor()) ? "" : "none";
+    if(!it) return;
+    document.getElementById("mDesc").value = it.desc || "";
+    document.getElementById("mPanama").value = it.panama == null ? "" : it.panama;
+    document.getElementById("mZona").value = it.zonaLibre == null ? "" : it.zonaLibre;
+    document.getElementById("mCategoria").value = it.categoria || "";
+  });
+  document.getElementById("mQuitar").addEventListener("click", function(){
+    var codigo = document.getElementById("mCodigo").value.trim();
+    if(!codigo || !confirm("¿Quitar " + codigo + " de tus productos agregados?\n\nSi el código también está en la lista oficial, vuelve a su precio original.")) return;
+    productModal.classList.remove("show");
+    encolarProducto({ op: "quitar", codigo: codigo });
+    subirProductosPend(true).then(function(){ sincronizarDrive(false); });
+  });
+
+  // ---- productos agregados desde la app (pestaña "Agregados" en tu Drive) ----
+  function mezclarAgregados(items, agregados){
+    (agregados || []).forEach(function(a){
+      if(!a || !a.codigo) return;
+      var n = normalize(String(a.codigo).trim());
+      var i = items.findIndex(function(it){ return normalize(String(it.codigo).trim()) === n; });
+      var datos = { codigo: String(a.codigo).trim(), desc: a.desc, agregado: true };
+      if(a.panama !== null && a.panama !== undefined && a.panama !== "") datos.panama = Number(a.panama);
+      if(a.zonaLibre !== null && a.zonaLibre !== undefined && a.zonaLibre !== "") datos.zonaLibre = Number(a.zonaLibre);
+      if(a.categoria) datos.categoria = a.categoria;
+      if(i >= 0) items[i] = Object.assign({}, items[i], datos);
+      else items.push(Object.assign({ panama: null, zonaLibre: null, comentario: "", categoria: a.categoria || "AGREGADOS" }, datos));
+    });
+    return items;
+  }
+  function encolarProducto(op){
+    var cola = (srvCfg.productosPend || []).filter(function(x){
+      var c = x.op === "poner" ? x.producto.codigo : x.codigo, c2 = op.op === "poner" ? op.producto.codigo : op.codigo;
+      return normalize(String(c).trim()) !== normalize(String(c2).trim());
+    });
+    cola.push(op); srvCfg.productosPend = cola; saveSrvCfg();
+  }
+  var subiendoProd = null;
+  function subirProductosPend(avisar){
+    if(!modoServidor()) return Promise.resolve();
+    if(subiendoProd) return subiendoProd;
+    subiendoProd = (async function(){
+      var cola = (srvCfg.productosPend || []).slice();
+      for(var i = 0; i < cola.length; i++){
+        var op = cola[i];
+        try{
+          if(op.op === "poner") await srvLlamar("producto", { producto: op.producto }, 30000);
+          else await srvLlamar("quitarProducto", { codigo: op.codigo }, 30000);
+          srvCfg.productosPend = (srvCfg.productosPend || []).filter(function(x){ return x !== op && JSON.stringify(x) !== JSON.stringify(op); });
+          saveSrvCfg();
+          if(avisar) toast(op.op === "poner" ? "Producto " + op.producto.codigo + " guardado en tu Drive: aparecerá en todos tus equipos." : "Producto " + op.codigo + " quitado de tus agregados.", 4500);
+        }catch(e){
+          if(avisar) toast(e && e.code === "network"
+            ? "Sin internet: el producto quedó en este equipo y se guardará en tu Drive al volver la conexión."
+            : "No se pudo guardar el producto en tu Drive (" + (e && (e.message || e.code)) + "). Se reintentará.", 5500);
+          break;
+        }
+      }
+    })().finally(function(){ subiendoProd = null; });
+    return subiendoProd;
+  }
 
   // ---------- export to excel ----------
   document.getElementById("btnExport").addEventListener("click", function(){
@@ -2267,7 +2339,10 @@
         rows = await leerHojaConConector(mcp);
       } else if(srvActivo()){
         // con el servidor de tu Drive la hoja se lee completa y sin interpretaciones
-        rows = (await srvLlamar("catalogo", {}, 90000)).filas;
+        await subirProductosPend(false);
+        var resCat = await srvLlamar("catalogo", {}, 90000);
+        rows = resCat.filas;
+        var agregadosSrv = resCat.agregados || [];
         srvCfg.catalogoOk = true; saveSrvCfg();
       } else {
         // archivo descargado / app: se lee la misma hoja por la consulta de Google
@@ -2280,6 +2355,12 @@
       }
       var items = parseRows(rows || []);
       if(items.length < 20) throw { code: "formato", message: "La hoja no tiene el formato de la lista de precios (CÓDIGO, DESCRIPCIÓN, ZONA LIBRE, PANAMÁ)." };
+      if(typeof agregadosSrv !== "undefined"){
+        // los agregados de tu Drive, y los que aún no se subieron, se aplican sobre la lista oficial
+        var pendientesProd = (srvCfg.productosPend || []).filter(function(x){ return x.op === "poner"; }).map(function(x){ return x.producto; });
+        var quitarPend = (srvCfg.productosPend || []).filter(function(x){ return x.op === "quitar"; }).map(function(x){ return normalize(String(x.codigo).trim()); });
+        items = mezclarAgregados(items, agregadosSrv.filter(function(a){ return quitarPend.indexOf(normalize(String(a.codigo).trim())) === -1; }).concat(pendientesProd));
+      }
       setCatalog(items, { source: "drive", updatedAt: new Date().toISOString() }, true);
       driveCfg.lastOk = new Date().toISOString();
       saveDriveCfg();
@@ -2583,7 +2664,7 @@
       saveLocalMap(mLoc);
       srvCfg.migrado = true; saveSrvCfg();
     }
-    var sincronizarCot = function(){ if(navigator.onLine !== false){ Store.sync().catch(function(){}); subirPendientes(false); } };
+    var sincronizarCot = function(){ if(navigator.onLine !== false){ Store.sync().catch(function(){}); subirPendientes(false); subirProductosPend(false); } };
     setTimeout(sincronizarCot, 1200);
     window.addEventListener("online", sincronizarCot);
     document.addEventListener("visibilitychange", function(){ if(!document.hidden) sincronizarCot(); });
