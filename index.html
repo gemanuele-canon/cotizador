@@ -144,6 +144,27 @@
   .dd-desc{font-size:13.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .dd-meta{font-size:11.5px;color:var(--muted);}
   .dd-price{font-size:13.5px;font-weight:700;color:var(--canon-red);white-space:nowrap;}
+  .seg-btn,.quote-bar .seg-btn{border-color:var(--canon-red)!important;color:var(--canon-red)!important;font-weight:700}
+  .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--canon-red);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-left:4px}
+  .seg-strip{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:10px;padding:9px 12px;border-radius:10px;background:#f6f7f9;border:1px dashed #d1d5db;font-size:12.5px;flex-basis:100%;width:100%;box-sizing:border-box}
+  .seg-strip select,.seg-strip input{width:auto;font-size:13px;padding:5px 8px}
+  .chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}
+  .chip.env{background:#e0ecff;color:#1d4ed8}.chip.neg{background:#fef3c7;color:#92400e}.chip.gan{background:#dcfce7;color:#166534}.chip.per{background:#fee2e2;color:#991b1b}
+  .fu{border:1px solid var(--border);border-radius:12px;padding:12px;margin:10px 0;background:#fff}
+  .fu .t{font-weight:700;font-size:14px}.fu .m{font-size:12px;color:var(--muted);margin-top:2px}
+  .fu .why{font-size:12px;font-weight:700;margin-top:6px}
+  .fu .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}.fu .acts .btn{padding:6px 10px;font-size:12px}
+  .why.r{color:#b91c1c}.why.o{color:#c2410c}.why.y{color:#a16207}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .kpi{border:1px solid var(--border);border-radius:12px;padding:10px;background:#fff}.kpi .v{font-size:18px;font-weight:800}.kpi .l{font-size:11.5px;color:var(--muted)}
+  .bar{height:8px;border-radius:4px;background:#eef0f3;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--canon-red)}
+  .tbl{width:100%;border-collapse:collapse;font-size:12.5px}.tbl td{padding:6px 4px;border-bottom:1px solid #eef0f3}
+  .ac{position:relative;z-index:30;border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);background:#fff;margin-top:4px;overflow:hidden}
+  .ac .o2{padding:9px 12px;border-bottom:1px solid #f0f1f3;font-size:13px;cursor:pointer}.ac .o2:hover{background:var(--accent-bg)}
+  .ac .o2 b{display:block}.ac .o2 span{font-size:11.5px;color:var(--muted)}.ac .o2.nuevo{color:var(--canon-red);font-weight:700}.ac .o2.mas{cursor:default}
+  .ficha{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;font-size:12.5px;margin-top:6px;background:#fafafa}
+  .ck{display:flex;gap:8px;align-items:flex-start;padding:7px 0;font-size:13px;border-bottom:1px solid #f0f1f3}.ck input[type=checkbox]{width:auto;margin-top:2px}
+  #segModalBody .field input,#segModalBody .field select{width:100%;box-sizing:border-box}
   .dd-stock{font-size:11.5px;font-weight:600;margin-top:1px;}
   .stk-ok{color:#15803d;} .stk-no{color:#b91c1c;} .stk-tr{color:#b45309;}
   .col-stock{font-size:11px;font-weight:600;margin-top:2px;}
@@ -324,8 +345,12 @@
       <button class="btn small primary" id="btnGuardar">💾 Guardar</button>
       <button class="btn small" id="btnRevision" title="Archiva la versión guardada y crea la siguiente revisión para modificarla">↻ Nueva revisión</button>
       <button class="btn small" id="btnMisCot">📂 Mis cotizaciones</button>
+      <button class="btn small seg-btn" id="btnSeg">📋 Seguimiento <span class="badge" id="segBadge" style="display:none"></span></button>
+      <button class="btn small" id="btnResumen">📊 Resumen</button>
     </div>
+    <div class="seg-strip" id="segStrip" style="display:none"></div>
   </div>
+  <div class="modal-backdrop" id="segModal"><div class="modal" id="segModalBody"></div></div>
 
   <div class="catalog-bar">
     <div class="status" id="catalogStatus">Cargando catálogo…</div>
@@ -485,7 +510,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20261230123944";
+<script>window.APP_VERSION = "20261230151132";
 (function(){
   "use strict";
 
@@ -655,6 +680,7 @@
         {k:"cedulaRuc", label:"Cédula / RUC", dvKey:"cedulaDv"},
         {k:"contacto", label:"Contacto"},
         {k:"telefonos", label:"Teléfonos"},
+        {k:"whatsapp", label:"WhatsApp (opcional · no se imprime)"},
         {k:"correo", label:"Correo"},
         {k:"direccion", label:"Dirección", full:true}
       ],
@@ -671,6 +697,7 @@
         {k:"ruc", label:"RUC", dvKey:"rucDv"},
         {k:"contacto", label:"Contacto"},
         {k:"telefono", label:"Teléfono"},
+        {k:"whatsapp", label:"WhatsApp (opcional · no se imprime)"},
         {k:"email", label:"E-mail"},
         {k:"direccion", label:"Dirección", full:true}
       ],
@@ -798,7 +825,7 @@
         inp = document.createElement("div");
         inp.style.cssText = "display:flex;gap:6px;";
         var main = document.createElement("input");
-        main.type = "text"; main.value = current; main.style.flex = "1";
+        main.type = "text"; main.value = current; main.style.flex = "1"; main.dataset.k = f.k;
         main.addEventListener("input", function(){ setVal(tipo, f.k, main.value); });
         var dvCur = getVal(tipo, f.dvKey, "");
         setVal(tipo, f.dvKey, dvCur);
@@ -821,6 +848,7 @@
         inp = document.createElement("input");
         inp.type = f.type || "text";
         inp.value = current;
+        inp.dataset.k = f.k;
         inp.addEventListener("input", function(){ setVal(tipo, f.k, inp.value); });
         if(f.k === (tipo === "gobierno" ? "entidad" : "cotizadoA")){
           inp.addEventListener("change", function(){ revisarCambioCliente(inp, tipo); });
@@ -853,6 +881,7 @@
     document.getElementById("camposCondiciones").innerHTML = "";
     renderFieldGroup(document.getElementById("camposCondiciones"), state.tipo, FIELDS[state.tipo].condiciones);
     renderExtraPanel();
+    if(typeof conectarClientes === "function" && typeof CLI_KEYS !== "undefined") conectarClientes();
   }
 
   // ---------- search / dropdown ----------
@@ -1382,7 +1411,7 @@
       var b = this, t0 = b.textContent;
       b.disabled = true; b.textContent = "Preparando PDF…";
       autoGuardar().then(generarPdfBlob).then(function(blob){
-        return offerDownload(nombreArchivo() + ".pdf", blob).then(function(){ archivarEnDrive({ pdf: blob }); });
+        return offerDownload(nombreArchivo() + ".pdf", blob).then(function(){ archivarEnDrive({ pdf: blob }); marcarEnviada(); });
       }).catch(function(err){
         if(err && err.cancelado) return;
         alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
@@ -1397,6 +1426,7 @@
         window.print();
         setTimeout(function(){ document.title = tituloOriginal; }, 1500);
         archivarEnDrive({});
+        marcarEnviada();
       }, 80);
     }).catch(function(){ /* cancelado */ });
   });
@@ -1595,6 +1625,7 @@
     var blob = await generarExcelBlob();
     await offerDownload(nombreArchivo() + ".xlsx", blob);
     archivarEnDrive({ xlsx: blob });
+    marcarEnviada();
   }
   async function generarExcelBlob(){
     var tpl = window.PROFORMA_TEMPLATES && window.PROFORMA_TEMPLATES[state.tipo === "gobierno" ? "gobierno" : "privado"];
@@ -1960,6 +1991,7 @@
         mm[r.id] = r; cambios++;
       });
       saveLocalMap(mm);
+      if(typeof reaplicarSegPend === "function") reaplicarSegPend();
       srvCfg.cursor = res.cursor || srvCfg.cursor; saveSrvCfg();
       // la cotización abierta pudo cambiar de número (si estaba pendiente)
       if(state.quote && mm[state.quote.id] && typeof mm[state.quote.id].seq === "number" && state.quote.seq !== mm[state.quote.id].seq){
@@ -1983,6 +2015,7 @@
     if(!state.quote || !qNumero) return;
     qNumero.value = state.quote.numero || "asignando…";
     qNumero.classList.toggle("provisional", modoServidor() && typeof state.quote.seq !== "number");
+    if(typeof pintarSeguimiento === "function" && typeof ESTADOS !== "undefined") pintarSeguimiento();
     document.getElementById("qRev").textContent = state.quote.rev ? ("Rev. " + state.quote.rev) : "Original";
     var st = document.getElementById("qStatus");
     var where = Store.mode === "cloud" ? "en tu cuenta" : (Store.mode === "server" ? "en tu Drive" : "en este equipo");
@@ -2008,7 +2041,8 @@
       createdAt: state.quote.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       data: data,
-      historial: (existing && existing.historial) || []
+      historial: (existing && existing.historial) || [],
+      seg: existing && existing.seg, segAt: existing && existing.segAt
     };
   }
 
@@ -2600,6 +2634,7 @@
             await navigator.share({ files: [file], text: msg, title: fname });
             toast("Listo: la proforma se envió a la app que elegiste.");
             archivarEnDrive({ pdf: blob });
+            marcarEnviada();
             return;
           }catch(e){ if(e && e.name === "AbortError") return; }
         }
@@ -2618,6 +2653,7 @@
       }
       toast("La proforma " + fname + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 7000);
       archivarEnDrive({ pdf: blob });
+      marcarEnviada();
     }catch(err){
       if(waTab && !waTab.closed && waTab.location.href === "about:blank"){ try{ waTab.close(); }catch(e){} }
       if(err && err.cancelado) return;
@@ -2706,6 +2742,624 @@
     return subiendo;
   }
 
+  // =====================================================================
+  //  SEGUIMIENTO · VENTAS GANADAS · RESUMEN · CLIENTES GUARDADOS
+  //  Todo esto es interno: no sale en el PDF ni en el Excel del cliente.
+  // =====================================================================
+  var ESTADOS = ["Enviada", "En negociación", "Ganada", "Perdida"];
+  var MOTIVOS_PERDIDA = ["Precio", "Competencia", "Sin presupuesto", "Sin respuesta", "Cancelado", "Otro"];
+  var DIAS_SEG = { privado: 3, gobierno: 7 };
+  var DIAS_AVISO = { privado: 5, gobierno: 15 };
+
+  function isoSumar(iso, n){
+    var p = iso.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2]);
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function sinFinDeSemana(iso){
+    var p = iso.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2]), w = d.getDay();
+    return w === 6 ? isoSumar(iso, 2) : (w === 0 ? isoSumar(iso, 1) : iso);
+  }
+  function diasEntre(a, b){
+    var pa = a.split("-"), pb = b.split("-");
+    return Math.round((new Date(+pb[0], +pb[1] - 1, +pb[2]) - new Date(+pa[0], +pa[1] - 1, +pa[2])) / 86400000);
+  }
+  function fechaCorta(iso){
+    if(!iso) return "";
+    var m = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"], p = iso.split("-");
+    return (+p[2]) + " " + m[+p[1] - 1] + " " + p[0];
+  }
+  function tipoRec(r){ return r && r.data && r.data.tipo === "gobierno" ? "gobierno" : "privado"; }
+  function valsRec(r){ var t = tipoRec(r); return (r && r.data && r.data.values && r.data.values[t]) || {}; }
+  function vencimientoRec(r){
+    var v = valsRec(r), t = tipoRec(r);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v.fecha || "")) return null;
+    var m = /(\d+)/.exec(String(v.validez || ""));
+    var venc = isoSumar(v.fecha, m ? +m[1] : (t === "gobierno" ? 120 : 30));
+    var aviso = isoSumar(venc, -DIAS_AVISO[t]), pa = aviso.split("-"), w = new Date(+pa[0], +pa[1] - 1, +pa[2]).getDay();
+    if(w === 6) aviso = isoSumar(aviso, -1); else if(w === 0) aviso = isoSumar(aviso, -2);   // fin de semana → viernes
+    return { venc: venc, aviso: aviso };
+  }
+  function abierta(r){ return r && r.seg && r.seg.estado && r.seg.estado !== "Ganada" && r.seg.estado !== "Perdida"; }
+  function numeroRec(r){ return (r.numero || "PENDIENTE") + (r.rev ? "-R" + r.rev : ""); }
+  function chipEstado(e){
+    var c = { "Enviada": "env", "En negociación": "neg", "Ganada": "gan", "Perdida": "per" }[e] || "env";
+    return "<span class='chip " + c + "'>" + escapeHtml(e) + "</span>";
+  }
+
+  // ---- teléfonos: Panamá 8 dígitos que empiezan con 6 = celular; 7 dígitos = fijo ----
+  function numerosDe(texto){
+    var out = [];
+    String(texto || "").split(/[\/,;]| y | o |\n/i).forEach(function(parte){
+      var d = parte.replace(/\D/g, "");
+      if(d.length > 8 && d.indexOf("507") === 0) d = d.slice(3);
+      if(d.length >= 7) out.push({ d: d, cel: d.length === 8 && d.charAt(0) === "6", txt: parte.trim() });
+    });
+    return out;
+  }
+  function telefonosRec(r){ var v = valsRec(r); return numerosDe(tipoRec(r) === "gobierno" ? v.telefono : v.telefonos); }
+  function whatsappRec(r){
+    var v = valsRec(r);
+    var w = numerosDe(v.whatsapp)[0];
+    if(w) return w.d.length <= 8 ? "507" + w.d : w.d;
+    var ns = telefonosRec(r), c = ns.filter(function(n){ return n.cel; })[0] || ns[0];
+    return c ? (c.d.length <= 8 ? "507" + c.d : c.d) : "";
+  }
+
+  // ---- guardar el seguimiento (aparte de la cotización: no crea revisión) ----
+  function segPendientes(){ return srvCfg.segPend || {}; }
+  function guardarSeg(id, seg){
+    var m = localMap(), r = m[id];
+    if(!r) return;
+    r.seg = seg; r.segAt = new Date().toISOString();
+    m[id] = r; saveLocalMap(m);
+    if(modoServidor()){
+      var p = segPendientes(); p[id] = { seg: seg, segAt: r.segAt }; srvCfg.segPend = p; saveSrvCfg();
+      subirSegPend();
+    }
+    pintarSeguimiento();
+  }
+  var subiendoSeg = null;
+  function subirSegPend(){
+    if(!modoServidor()) return Promise.resolve();
+    if(subiendoSeg) return subiendoSeg;
+    subiendoSeg = (async function(){
+      var p = segPendientes(), ids = Object.keys(p);
+      for(var i = 0; i < ids.length; i++){
+        var id = ids[i], it = p[id];
+        try{
+          await srvLlamar("seguimiento", { id: id, seg: it.seg, segAt: it.segAt }, 25000);
+          var q = segPendientes(); if(q[id] && q[id].segAt === it.segAt){ delete q[id]; srvCfg.segPend = q; saveSrvCfg(); }
+        }catch(e){ if(e && e.code === "network") break; }
+      }
+    })().finally(function(){ subiendoSeg = null; });
+    return subiendoSeg;
+  }
+  // tras sincronizar, lo que aún no se subió manda sobre lo que trajo el servidor
+  function reaplicarSegPend(){
+    var p = segPendientes(), ids = Object.keys(p);
+    if(!ids.length) return;
+    var m = localMap();
+    ids.forEach(function(id){ if(m[id]){ m[id].seg = p[id].seg; m[id].segAt = p[id].segAt; } });
+    saveLocalMap(m);
+  }
+
+  // Al enviar, imprimir o exportar por primera vez: queda "Enviada" con su primer seguimiento
+  function marcarEnviada(){
+    if(!state.quote || typeof state.quote.seq !== "number") return;
+    var r = localMap()[state.quote.id];
+    if(!r || (r.seg && r.seg.estado)) return;
+    var t = state.tipo === "gobierno" ? "gobierno" : "privado";
+    guardarSeg(r.id, { estado: "Enviada", fecha: sinFinDeSemana(isoSumar(todayISO(), DIAS_SEG[t])), nota: "", historial: [] });
+    toast("Marcada como Enviada. Seguimiento el " + fechaCorta(localMap()[r.id].seg.fecha) + ".", 3500);
+  }
+
+  // ---- lista de pendientes ----
+  function pendientesSeg(){
+    var hoy = todayISO(), m = localMap(), urg = [], prox = [];
+    Object.keys(m).forEach(function(k){
+      var r = m[k];
+      if(!abierta(r)) return;
+      var motivos = [], nivel = 9, s = r.seg;
+      if(s.fecha){
+        var d = diasEntre(hoy, s.fecha);
+        if(d < 0){ motivos.push({ c: "r", t: "🔴 Seguimiento atrasado " + (-d) + (d === -1 ? " día" : " días") }); nivel = 0; }
+        else if(d === 0){ motivos.push({ c: "o", t: "🟠 Seguimiento hoy" }); nivel = Math.min(nivel, 1); }
+      }
+      var ve = vencimientoRec(r);
+      if(ve){
+        var dv = diasEntre(hoy, ve.venc);
+        if(dv < 0){ motivos.push({ c: "r", t: "🔴 Venció hace " + (-dv) + (dv === -1 ? " día" : " días") }); nivel = Math.min(nivel, 0); }
+        else if(hoy >= ve.aviso){ motivos.push({ c: "y", t: "🟡 Vence en " + dv + (dv === 1 ? " día" : " días") + " (" + fechaCorta(ve.venc) + ")" }); nivel = Math.min(nivel, 2); }
+      }
+      if(motivos.length) urg.push({ r: r, motivos: motivos, nivel: nivel });
+      else if(s.fecha && diasEntre(hoy, s.fecha) <= 7) prox.push({ r: r, motivos: [{ c: "", t: "Seguimiento el " + fechaCorta(s.fecha) }], nivel: 5 });
+    });
+    urg.sort(function(a, b){ return a.nivel - b.nivel || String(a.r.seg.fecha).localeCompare(String(b.r.seg.fecha)); });
+    prox.sort(function(a, b){ return String(a.r.seg.fecha).localeCompare(String(b.r.seg.fecha)); });
+    return { urg: urg, prox: prox };
+  }
+  function pintarSeguimiento(){
+    var n = pendientesSeg().urg.length, b = document.getElementById("segBadge");
+    if(b){ b.textContent = n; b.style.display = n ? "" : "none"; }
+    pintarFranjaSeg();
+  }
+
+  // ---- franja en la cotización abierta ----
+  function pintarFranjaSeg(){
+    var el = document.getElementById("segStrip");
+    if(!el || !state.quote) return;
+    var r = localMap()[state.quote.id];
+    if(!r || typeof r.seq !== "number"){ el.style.display = "none"; return; }
+    var s = r.seg || {}, ve = vencimientoRec(r);
+    el.style.display = "";
+    var html = "<b>Estado:</b> <select id='sgEstado'><option value=''>Sin enviar</option>" +
+      ESTADOS.map(function(e){ return "<option" + (s.estado === e ? " selected" : "") + ">" + e + "</option>"; }).join("") + "</select>";
+    if(!s.estado || abierta(r)){
+      html += " <b>Seguimiento:</b> <input type='date' id='sgFecha' value='" + (s.fecha || "") + "'>";
+      if(ve) html += " <span style='color:var(--muted)'>· vence " + fechaCorta(ve.venc) + "</span>";
+      html += " <input id='sgNota' placeholder='Nota interna (no sale en la cotización)' value='" + escapeHtml(s.nota || "") + "' style='flex:1;min-width:170px'>";
+    } else if(s.estado === "Ganada" && s.ganada){
+      html += " <span style='color:#166534;font-weight:700'>" + fmtMoney(s.ganada.monto) + "</span> <span style='color:var(--muted)'>· " +
+        (s.ganada.modo === "parcial" ? "parcial · " : "") + fechaCorta(s.ganada.fecha) + (s.ganada.oc ? " · OC " + escapeHtml(s.ganada.oc) : "") + "</span>";
+    } else if(s.estado === "Perdida" && s.perdida){
+      html += " <span style='color:var(--muted)'>Motivo: " + escapeHtml(s.perdida.motivo) + (s.perdida.nota ? " · " + escapeHtml(s.perdida.nota) : "") + "</span>";
+    }
+    el.innerHTML = html;
+    var id = r.id;
+    document.getElementById("sgEstado").addEventListener("change", function(){
+      var v = this.value, act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      if(v === "Ganada"){ this.value = act.estado || ""; abrirGanada(id); return; }
+      if(v === "Perdida"){ this.value = act.estado || ""; abrirPerdida(id); return; }
+      act.estado = v || "";
+      if(v && !act.fecha) act.fecha = sinFinDeSemana(isoSumar(todayISO(), DIAS_SEG[tipoRec(r)]));
+      delete act.ganada; delete act.perdida;
+      guardarSeg(id, v ? act : null);
+    });
+    var f = document.getElementById("sgFecha");
+    if(f) f.addEventListener("change", function(){
+      var act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      if(!act.estado) act.estado = "Enviada";
+      act.fecha = this.value; guardarSeg(id, act);
+    });
+    var nt = document.getElementById("sgNota");
+    if(nt) nt.addEventListener("change", function(){
+      var act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      if(!act.estado) act.estado = "Enviada";
+      act.nota = this.value; guardarSeg(id, act);
+    });
+  }
+
+  // ---- ventanas ----
+  function ventana(html, ancha){
+    var b = document.getElementById("segModalBody");
+    b.className = "modal" + (ancha ? " wide" : "");
+    b.innerHTML = html;
+    abrirModal("segModal");
+    return b;
+  }
+  function cerrarVentana(){ cerrarModal("segModal"); }
+  document.getElementById("segModal").addEventListener("mousedown", function(e){ if(e.target === this) cerrarVentana(); });
+
+  function filaSeg(it){
+    var r = it.r, v = valsRec(r), tel = telefonosRec(r)[0];
+    return "<div class='fu' data-id='" + r.id + "'><div class='t'>" + escapeHtml(r.cliente || "(sin cliente)") + "</div>" +
+      "<div class='m'>" + escapeHtml(numeroRec(r)) + " · " + fmtMoney(r.total) + " · " + chipEstado(r.seg.estado) + "</div>" +
+      ((v.contacto || tel) ? "<div class='m'>👤 " + escapeHtml(v.contacto || "") + (tel ? " · " + escapeHtml(tel.txt) : "") + "</div>" : "") +
+      it.motivos.map(function(m){ return "<div class='why " + m.c + "'>" + escapeHtml(m.t) + "</div>"; }).join("") +
+      (r.seg.nota ? "<div class='m' style='font-style:italic'>“" + escapeHtml(r.seg.nota) + "”</div>" : "") +
+      "<div class='acts'><button class='btn' data-a='tel'>📞 Llamar</button><button class='btn' data-a='wa'>💬 WhatsApp</button>" +
+      "<button class='btn' data-a='abrir'>Abrir</button><button class='btn primary' data-a='hecho'>✓ Hecho</button></div></div>";
+  }
+  function abrirListaSeg(){
+    var p = pendientesSeg();
+    var html = "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px'><h3 style='margin:0'>📋 Seguimiento</h3>" +
+      "<button class='btn small ghost' data-a='cerrar'>Cerrar</button></div>" +
+      "<div style='font-size:12px;color:var(--muted);margin:4px 0 6px'>" + (p.urg.length ? p.urg.length + " pendiente" + (p.urg.length === 1 ? "" : "s") + " · ordenados por urgencia" : "Nada pendiente para hoy 👍") + "</div>" +
+      p.urg.map(filaSeg).join("") +
+      (p.prox.length ? "<div style='font-weight:700;font-size:13px;margin:14px 0 2px'>Próximos 7 días</div>" + p.prox.map(filaSeg).join("") : "");
+    var b = ventana(html, true);
+    b.querySelector("[data-a=cerrar]").onclick = cerrarVentana;
+    b.querySelectorAll(".fu").forEach(function(el){
+      var id = el.getAttribute("data-id");
+      el.querySelectorAll("button").forEach(function(btn){
+        btn.onclick = function(){
+          var r = localMap()[id], a = btn.getAttribute("data-a");
+          if(a === "tel") llamar(r);
+          else if(a === "wa") whatsappSeg(r);
+          else if(a === "abrir"){ cerrarVentana(); abrirCotizacion(r); }
+          else if(a === "hecho") abrirHecho(id);
+        };
+      });
+    });
+  }
+
+  function abrirHecho(id){
+    var r = localMap()[id], s = r.seg || {};
+    var html = "<h3>✓ Seguimiento hecho · " + escapeHtml(numeroRec(r)) + "</h3><p style='font-size:12.5px;color:var(--muted)'>" + escapeHtml(r.cliente) + " · " + fmtMoney(r.total) + "</p>" +
+      "<div class='field'><label>¿Qué pasó?</label><input id='hNota' placeholder='Ej: pidió precio con 2 lentes más'></div>" +
+      "<div class='field'><label>Estado</label><select id='hEstado'><option" + (s.estado === "Enviada" ? " selected" : "") + ">Enviada</option><option" + (s.estado === "En negociación" ? " selected" : "") + ">En negociación</option></select></div>" +
+      "<div class='field'><label>Próximo seguimiento</label><div style='display:flex;gap:6px;flex-wrap:wrap'>" +
+      "<button class='btn small' data-d='3'>+3 días</button><button class='btn small primary' data-d='7'>+1 semana</button><button class='btn small' data-d='14'>+2 semanas</button>" +
+      "<input type='date' id='hFecha' style='width:auto'></div></div>" +
+      "<div style='display:flex;gap:8px;margin-top:6px'><button class='btn' id='hGan' style='flex:1;color:#166534;border-color:#86efac'>🏆 Marcar Ganada</button>" +
+      "<button class='btn' id='hPer' style='flex:1;color:#991b1b;border-color:#fca5a5'>✗ Marcar Perdida</button></div>" +
+      "<div class='actions'><button class='btn ghost' id='hCan'>Cancelar</button><button class='btn primary' id='hOk'>Guardar</button></div>";
+    var b = ventana(html, false);
+    var fecha = b.querySelector("#hFecha");
+    fecha.value = sinFinDeSemana(isoSumar(todayISO(), 7));
+    b.querySelectorAll("[data-d]").forEach(function(x){
+      x.onclick = function(){
+        b.querySelectorAll("[data-d]").forEach(function(y){ y.classList.remove("primary"); });
+        x.classList.add("primary");
+        fecha.value = sinFinDeSemana(isoSumar(todayISO(), +x.getAttribute("data-d")));
+      };
+    });
+    b.querySelector("#hCan").onclick = abrirListaSeg;
+    b.querySelector("#hGan").onclick = function(){ abrirGanada(id); };
+    b.querySelector("#hPer").onclick = function(){ abrirPerdida(id); };
+    b.querySelector("#hOk").onclick = function(){
+      var act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      var nota = b.querySelector("#hNota").value.trim();
+      act.historial = (act.historial || []).concat([{ fecha: todayISO(), nota: nota }]).slice(-30);
+      act.estado = b.querySelector("#hEstado").value;
+      act.fecha = fecha.value || "";
+      if(nota) act.nota = nota;
+      guardarSeg(id, act);
+      toast("Listo. Próximo seguimiento: " + fechaCorta(act.fecha), 3000);
+      abrirListaSeg();
+    };
+  }
+
+  function abrirGanada(id){
+    var r = localMap()[id], lines = (r.data && r.data.lines || []).filter(function(l){ return l.codigo || l.desc; });
+    var sub = lines.reduce(function(s, l){ return s + (Number(l.cant) || 0) * (Number(l.precio) || 0); }, 0);
+    var factor = sub > 0 ? (Number(r.total) || 0) / sub : 1.07;   // descuento e ITBMS de la cotización, en proporción
+    var html = "<h3>🏆 Venta ganada · " + escapeHtml(numeroRec(r)) + "</h3><p style='font-size:12.5px;color:var(--muted)'>" + escapeHtml(r.cliente) + "</p>" +
+      "<div class='segmented' style='margin:6px 0 10px'><button data-m='completa' class='active'>Completa</button><button data-m='parcial'>Parcial</button></div>" +
+      "<div id='gLineas' style='display:none'><div style='font-size:12px;color:var(--muted);margin-bottom:4px'>Marca los productos adjudicados y cuántas unidades:</div>" +
+      lines.map(function(l, i){
+        return "<div class='ck'><input type='checkbox' data-i='" + i + "' checked><div style='flex:1'><b>" + escapeHtml(l.desc) + "</b><br><span style='font-size:12px;color:var(--muted)'>" +
+          escapeHtml(l.codigo) + " · " + l.cant + " × " + fmtMoney(l.precio) + " · adjudicadas: <input data-q='" + i + "' type='number' min='0' max='" + l.cant + "' value='" + l.cant + "' style='width:58px;padding:2px 6px'></span></div></div>";
+      }).join("") + "</div>" +
+      "<div class='trow' style='margin-top:6px'><span>Monto ganado (con ITBMS)</span><b id='gMonto'></b></div>" +
+      "<div class='row2'><div class='field'><label>Fecha de cierre</label><input type='date' id='gFecha' value='" + todayISO() + "'></div>" +
+      "<div class='field'><label>N° orden de compra (opcional)</label><input id='gOc'></div></div>" +
+      "<div class='actions'><button class='btn ghost' id='gCan'>Cancelar</button><button class='btn primary' id='gOk'>Registrar venta</button></div>";
+    var b = ventana(html, false), modo = "completa";
+    function seleccion(){
+      return lines.map(function(l, i){
+        var on = b.querySelector("[data-i='" + i + "']").checked, q = Math.max(0, Math.min(Number(b.querySelector("[data-q='" + i + "']").value) || 0, Number(l.cant) || 0));
+        return on && q ? { codigo: l.codigo, desc: l.desc, cant: q, precio: l.precio } : null;
+      }).filter(Boolean);
+    }
+    function monto(){
+      if(modo === "completa") return Math.round((Number(r.total) || 0) * 100) / 100;
+      var s = seleccion().reduce(function(a, l){ return a + l.cant * (Number(l.precio) || 0); }, 0);
+      return Math.round(s * factor * 100) / 100;
+    }
+    function refrescar(){ b.querySelector("#gMonto").textContent = fmtMoney(monto()); }
+    b.querySelectorAll("[data-m]").forEach(function(x){
+      x.onclick = function(){
+        modo = x.getAttribute("data-m");
+        b.querySelectorAll("[data-m]").forEach(function(y){ y.classList.toggle("active", y === x); });
+        b.querySelector("#gLineas").style.display = modo === "parcial" ? "" : "none";
+        refrescar();
+      };
+    });
+    b.querySelectorAll("#gLineas input").forEach(function(x){ x.addEventListener("input", refrescar); x.addEventListener("change", refrescar); });
+    refrescar();
+    b.querySelector("#gCan").onclick = cerrarVentana;
+    b.querySelector("#gOk").onclick = function(){
+      var act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      act.estado = "Ganada"; act.fecha = "";
+      act.ganada = { modo: modo, monto: monto(), fecha: b.querySelector("#gFecha").value || todayISO(), oc: b.querySelector("#gOc").value.trim(),
+        lineas: modo === "completa" ? lines.map(function(l){ return { codigo: l.codigo, desc: l.desc, cant: l.cant, precio: l.precio }; }) : seleccion() };
+      delete act.perdida;
+      guardarSeg(id, act);
+      cerrarVentana();
+      toast("🏆 Venta registrada: " + fmtMoney(act.ganada.monto), 4000);
+    };
+  }
+
+  function abrirPerdida(id){
+    var r = localMap()[id];
+    var html = "<h3>✗ Cotización perdida · " + escapeHtml(numeroRec(r)) + "</h3><p style='font-size:12.5px;color:var(--muted)'>" + escapeHtml(r.cliente) + " · " + fmtMoney(r.total) + "</p>" +
+      "<div class='field'><label>Motivo</label><select id='pMot'>" + MOTIVOS_PERDIDA.map(function(m){ return "<option>" + m + "</option>"; }).join("") + "</select></div>" +
+      "<div class='field'><label>Detalle (opcional)</label><input id='pNota' placeholder='Ej: la competencia ofreció 8% menos'></div>" +
+      "<div class='actions'><button class='btn ghost' id='pCan'>Cancelar</button><button class='btn primary' id='pOk'>Registrar</button></div>";
+    var b = ventana(html, false);
+    b.querySelector("#pCan").onclick = cerrarVentana;
+    b.querySelector("#pOk").onclick = function(){
+      var act = Object.assign({ historial: [] }, (localMap()[id] || {}).seg || {});
+      act.estado = "Perdida"; act.fecha = "";
+      act.perdida = { motivo: b.querySelector("#pMot").value, nota: b.querySelector("#pNota").value.trim(), fecha: todayISO() };
+      delete act.ganada;
+      guardarSeg(id, act);
+      cerrarVentana();
+      toast("Registrada como perdida (" + act.perdida.motivo + ").", 3500);
+    };
+  }
+
+  // ---- llamar y WhatsApp ----
+  function llamar(r){
+    var ns = telefonosRec(r);
+    if(!ns.length){ alert("Esta cotización no tiene teléfono registrado."); return; }
+    var esMac = /Mac/i.test(navigator.platform || "") && !IS_MOBILE;
+    if(IS_MOBILE && ns.length === 1){ location.href = "tel:" + ns[0].d; return; }
+    var html = "<h3>📞 Llamar a " + escapeHtml(valsRec(r).contacto || r.cliente) + "</h3>" +
+      ns.map(function(n, i){
+        return "<div class='ficha' style='font-size:18px;font-weight:700'><span style='flex:1'>" + escapeHtml(n.txt) + (n.cel ? " <span style='font-size:11px;color:var(--muted)'>celular</span>" : "") + "</span>" +
+          (IS_MOBILE || esMac ? "<a class='btn small primary' href='tel:" + n.d + "'>" + (IS_MOBILE ? "Llamar" : "Llamar con iPhone") + "</a>" : "") +
+          "<button class='btn small' data-c='" + i + "'>Copiar</button></div>";
+      }).join("") +
+      (!IS_MOBILE ? "<div style='font-size:12px;color:var(--muted);margin-top:8px'>" + (esMac ? "\"Llamar con iPhone\" funciona si tienes activadas las llamadas desde el iPhone en tu Mac." : "Desde la computadora no se puede llamar: copia el número y márcalo desde tu celular.") + "</div>" : "") +
+      "<div class='actions'><button class='btn ghost' id='lCer'>Cerrar</button></div>";
+    var volver = document.getElementById("segModal").classList.contains("show");
+    var b = ventana(html, false);
+    b.querySelectorAll("[data-c]").forEach(function(x){
+      x.onclick = function(){
+        var n = ns[+x.getAttribute("data-c")].d;
+        try{ navigator.clipboard.writeText(n); toast("Número copiado: " + n); }catch(e){ prompt("Copia el número:", n); }
+      };
+    });
+    b.querySelector("#lCer").onclick = function(){ if(volver) abrirListaSeg(); else cerrarVentana(); };
+  }
+  function whatsappSeg(r){
+    var tel = whatsappRec(r);
+    if(!tel){ alert("Esta cotización no tiene un número de celular o WhatsApp registrado."); return; }
+    var v = valsRec(r);
+    var msg = "Hola" + (v.contacto ? " " + v.contacto.trim().split(/\s+/)[0] : "") + ", le escribo para dar seguimiento a la cotización N° " + numeroRec(r) +
+      " de Canon Panamá" + (r.cliente ? " para " + r.cliente.trim() : "") + ". ¿Tiene alguna consulta o comentario?\n" + (v.vendedor || "Gabriel Emanuele");
+    var q = "phone=" + tel + "&text=" + encodeURIComponent(msg);
+    if(IS_MOBILE){ location.href = "https://wa.me/" + tel + "?text=" + encodeURIComponent(msg); return; }
+    if(waModo.value === "app"){ var a = document.createElement("a"); a.href = "whatsapp://send?" + q; document.body.appendChild(a); a.click(); a.remove(); }
+    else window.open("https://web.whatsapp.com/send?" + q, "whatsapp_canon");
+  }
+
+  // ---- resumen mensual ----
+  var resumenMes = todayISO().slice(0, 7), resumenTipo = "todo";
+  function fechaEmision(r){
+    var h = r.historial || [], d = h.length ? h[h.length - 1].data : r.data;
+    var t = (d && d.tipo) === "gobierno" ? "gobierno" : "privado";
+    return ((d && d.values && d.values[t] && d.values[t].fecha) || "").slice(0, 10) || String(r.createdAt || "").slice(0, 10);
+  }
+  function calcularResumen(mes, filtro){
+    var m = localMap(), recs = Object.keys(m).map(function(k){ return m[k]; })
+      .filter(function(r){ return typeof r.seq === "number" && (filtro === "todo" || tipoRec(r) === filtro); });
+    var emit = recs.filter(function(r){ return fechaEmision(r).slice(0, 7) === mes; });
+    var gan = recs.filter(function(r){ return r.seg && r.seg.estado === "Ganada" && r.seg.ganada && String(r.seg.ganada.fecha).slice(0, 7) === mes; });
+    var per = recs.filter(function(r){ return r.seg && r.seg.estado === "Perdida" && r.seg.perdida && String(r.seg.perdida.fecha).slice(0, 7) === mes; });
+    var abiertas = recs.filter(abierta);
+    var suma = function(a, f){ return a.reduce(function(s, r){ return s + (Number(f(r)) || 0); }, 0); };
+    var top = function(lista, sacar){
+      var t = {};
+      lista.forEach(function(r){
+        var vistos = {};
+        (sacar(r) || []).forEach(function(l){
+          var k = String(l.codigo || l.desc || "").trim(); if(!k) return;
+          if(!t[k]) t[k] = { desc: l.desc || k, codigo: l.codigo, veces: 0, unidades: 0 };
+          if(!vistos[k]){ t[k].veces++; vistos[k] = 1; }
+          t[k].unidades += Number(l.cant) || 0;
+        });
+      });
+      return Object.keys(t).map(function(k){ return t[k]; }).sort(function(a, b){ return b.veces - a.veces || b.unidades - a.unidades; }).slice(0, 5);
+    };
+    var motivos = {};
+    per.forEach(function(r){ var k = r.seg.perdida.motivo || "Otro"; motivos[k] = (motivos[k] || 0) + 1; });
+    var cerr = gan.length + per.length;
+    return {
+      mes: mes, cotizado: suma(emit, function(r){ return r.total; }), nEmit: emit.length,
+      ganado: suma(gan, function(r){ return r.seg.ganada.monto; }), nGan: gan.length,
+      perdido: suma(per, function(r){ return r.total; }), nPer: per.length, nCerr: cerr,
+      tasa: cerr ? Math.round(gan.length / cerr * 100) : null,
+      tasaMonto: cerr ? Math.round(suma(gan, function(r){ return r.seg.ganada.monto; }) / Math.max(0.01, suma(gan, function(r){ return r.seg.ganada.monto; }) + suma(per, function(r){ return r.total; })) * 100) : null,
+      nAb: abiertas.length, ab: suma(abiertas, function(r){ return r.total; }),
+      topCot: top(emit, function(r){ return r.data && r.data.lines; }),
+      topVen: top(gan, function(r){ return r.seg.ganada.lineas; }),
+      motivos: Object.keys(motivos).map(function(k){ return [k, motivos[k]]; }).sort(function(a, b){ return b[1] - a[1]; }),
+      emit: emit, gan: gan, per: per
+    };
+  }
+  function nombreMes(mes){
+    var n = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+    return n[+mes.slice(5, 7) - 1] + " " + mes.slice(0, 4);
+  }
+  function mesMover(mes, n){ var y = +mes.slice(0, 4), m = +mes.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + "-" + String(m + 1).padStart(2, "0"); }
+  function abrirResumen(){
+    var R = calcularResumen(resumenMes, resumenTipo);
+    var tabla = function(f, vacio){ return f.length ? "<table class='tbl'>" + f.join("") + "</table>" : "<div style='font-size:12px;color:var(--muted)'>" + vacio + "</div>"; };
+    var html = "<div id='resumenHoja'><div style='display:flex;justify-content:space-between;align-items:center;gap:8px'><h3 style='margin:0'>📊 Resumen · " + nombreMes(R.mes) + "</h3>" +
+      "<button class='btn small ghost' data-a='cerrar'>Cerrar</button></div>" +
+      "<div style='display:flex;gap:6px;margin:8px 0'><button class='btn small' data-a='ant'>◀</button><button class='btn small' data-a='sig'>▶</button>" +
+      "<div class='segmented' style='flex:1'>" + [["todo","Todo"],["privado","Privado"],["gobierno","Gobierno"]].map(function(x){ return "<button data-t='" + x[0] + "'" + (resumenTipo === x[0] ? " class='active'" : "") + ">" + x[1] + "</button>"; }).join("") + "</div></div>" +
+      "<div class='kpis'>" +
+      "<div class='kpi'><div class='l'>Cotizado</div><div class='v'>" + fmtMoney(R.cotizado) + "</div><div class='l'>" + R.nEmit + " cotizaci" + (R.nEmit === 1 ? "ón" : "ones") + "</div></div>" +
+      "<div class='kpi'><div class='l'>Ganado</div><div class='v' style='color:#166534'>" + fmtMoney(R.ganado) + "</div><div class='l'>" + R.nGan + " venta" + (R.nGan === 1 ? "" : "s") + "</div></div>" +
+      "<div class='kpi'><div class='l'>Tasa de cierre</div><div class='v'>" + (R.tasa === null ? "—" : R.tasa + "%") + "</div><div class='l'>" + (R.nCerr ? R.nGan + " ganadas de " + R.nCerr + " cerradas · " + R.tasaMonto + "% en monto" : "Sin cotizaciones cerradas este mes") + "</div>" +
+      (R.tasa !== null ? "<div class='bar'><i style='width:" + R.tasa + "%'></i></div>" : "") + "</div>" +
+      "<div class='kpi'><div class='l'>Abiertas hoy</div><div class='v'>" + R.nAb + "</div><div class='l'>" + fmtMoney(R.ab) + " en juego</div></div></div>" +
+      "<div style='font-weight:700;font-size:13px;margin:10px 0 4px'>Más cotizados</div>" +
+      tabla(R.topCot.map(function(t){ return "<tr><td>" + escapeHtml(t.desc) + "</td><td style='text-align:right;white-space:nowrap'>" + t.veces + (t.veces === 1 ? " vez" : " veces") + "</td></tr>"; }), "Sin cotizaciones este mes.") +
+      "<div style='font-weight:700;font-size:13px;margin:12px 0 4px'>Más vendidos</div>" +
+      tabla(R.topVen.map(function(t){ return "<tr><td>" + escapeHtml(t.desc) + "</td><td style='text-align:right;white-space:nowrap'>" + t.unidades + " u.</td></tr>"; }), "Sin ventas registradas este mes.") +
+      "<div style='font-weight:700;font-size:13px;margin:12px 0 4px'>Motivos de pérdida</div>" +
+      tabla(R.motivos.map(function(m){ return "<tr><td>" + escapeHtml(m[0]) + "</td><td style='text-align:right'>" + m[1] + "</td></tr>"; }), "Sin cotizaciones perdidas este mes.") +
+      "</div><div style='display:flex;gap:8px;margin-top:12px'><button class='btn' style='flex:1' data-a='xlsx'>⬇ Excel</button><button class='btn' style='flex:1' data-a='pdf'>🖨 PDF</button></div>" +
+      "<div style='font-size:11px;color:var(--muted);margin-top:8px'>Cotizado = cotizaciones emitidas en el mes (última revisión). Ganado y perdido = por fecha de cierre. Las abiertas no cuentan en la tasa de cierre.</div>";
+    var b = ventana(html, true);
+    b.querySelector("[data-a=cerrar]").onclick = cerrarVentana;
+    b.querySelector("[data-a=ant]").onclick = function(){ resumenMes = mesMover(resumenMes, -1); abrirResumen(); };
+    b.querySelector("[data-a=sig]").onclick = function(){ resumenMes = mesMover(resumenMes, 1); abrirResumen(); };
+    b.querySelectorAll("[data-t]").forEach(function(x){ x.onclick = function(){ resumenTipo = x.getAttribute("data-t"); abrirResumen(); }; });
+    b.querySelector("[data-a=xlsx]").onclick = function(){ exportarResumenExcel(R).catch(function(e){ alert("No se pudo generar el Excel: " + (e && e.message || e)); }); };
+    b.querySelector("[data-a=pdf]").onclick = function(){ exportarResumenPdf(R).catch(function(e){ alert("No se pudo generar el PDF: " + (e && e.message || e)); }); };
+  }
+  async function exportarResumenExcel(R){
+    var wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Resumen");
+    var tit = "Resumen de cotizaciones · " + nombreMes(R.mes) + (resumenTipo === "todo" ? "" : " · " + (resumenTipo === "gobierno" ? "Gobierno" : "Privado"));
+    ws.addRow([tit]).font = { bold: true, size: 14 };
+    ws.addRow(["Gabriel Emanuele · Canon Panamá"]); ws.addRow([]);
+    [["Cotizado", R.cotizado, R.nEmit + " cotizaciones"], ["Ganado", R.ganado, R.nGan + " ventas"], ["Perdido", R.perdido, R.nPer + " cotizaciones"],
+     ["Tasa de cierre", R.tasa === null ? "—" : R.tasa / 100, R.nCerr ? R.nGan + " de " + R.nCerr + " cerradas" : ""], ["Abiertas hoy", R.ab, R.nAb + " cotizaciones"]]
+      .forEach(function(x){ var row = ws.addRow(x); row.getCell(1).font = { bold: true }; row.getCell(2).numFmt = x[0] === "Tasa de cierre" ? "0%" : '"B/." #,##0.00'; });
+    ws.addRow([]); ws.addRow(["Más cotizados", "Veces", "Unidades"]).font = { bold: true };
+    R.topCot.forEach(function(t){ ws.addRow([t.desc, t.veces, t.unidades]); });
+    ws.addRow([]); ws.addRow(["Más vendidos", "Unidades"]).font = { bold: true };
+    R.topVen.forEach(function(t){ ws.addRow([t.desc, t.unidades]); });
+    ws.addRow([]); ws.addRow(["Motivos de pérdida", "Cantidad"]).font = { bold: true };
+    R.motivos.forEach(function(m){ ws.addRow(m); });
+    ws.getColumn(1).width = 44; ws.getColumn(2).width = 16; ws.getColumn(3).width = 22;
+    var d = wb.addWorksheet("Detalle");
+    d.addRow(["Número", "Tipo", "Cliente", "Fecha", "Total", "Estado", "Monto ganado", "Cierre", "Motivo / OC"]).font = { bold: true };
+    var todos = {}; R.emit.concat(R.gan, R.per).forEach(function(r){ todos[r.id] = r; });
+    Object.keys(todos).map(function(k){ return todos[k]; }).sort(function(a, b){ return String(a.numero).localeCompare(String(b.numero)); }).forEach(function(r){
+      var s = r.seg || {};
+      d.addRow([numeroRec(r), tipoRec(r) === "gobierno" ? "Gobierno" : "Privado", r.cliente, fechaEmision(r), r.total, s.estado || "Sin enviar",
+        s.ganada ? s.ganada.monto : "", s.ganada ? s.ganada.fecha : (s.perdida ? s.perdida.fecha : ""), s.ganada ? (s.ganada.oc || "") : (s.perdida ? s.perdida.motivo : "")]);
+    });
+    [16, 10, 40, 12, 14, 15, 14, 12, 22].forEach(function(w, i){ d.getColumn(i + 1).width = w; });
+    d.getColumn(5).numFmt = '"B/." #,##0.00'; d.getColumn(7).numFmt = '"B/." #,##0.00';
+    var buf = await wb.xlsx.writeBuffer();
+    await offerDownload("Resumen_" + R.mes + (resumenTipo === "todo" ? "" : "_" + resumenTipo) + ".xlsx", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  }
+  async function exportarResumenPdf(R){
+    var src = document.getElementById("resumenHoja");
+    var clon = src.cloneNode(true);
+    clon.querySelectorAll("button").forEach(function(x){ x.remove(); });
+    var caja = document.createElement("div");
+    caja.style.cssText = "position:fixed;left:-12000px;top:0;width:560px;background:#fff;padding:24px;font-family:inherit;";
+    caja.innerHTML = "<div style='font-size:12px;color:#6b7280;margin-bottom:6px'>Gabriel Emanuele · Canon Panamá" + (resumenTipo === "todo" ? "" : " · " + (resumenTipo === "gobierno" ? "Gobierno" : "Privado")) + "</div>";
+    caja.appendChild(clon); document.body.appendChild(caja);
+    try{
+      var canvas = await window.html2canvas(caja, { scale: 2, backgroundColor: "#ffffff", logging: false });
+      var doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" });
+      var w = 612 - 56, h = canvas.height * (w / canvas.width);
+      if(h > 792 - 56){ var k = (792 - 56) / h; h *= k; w *= k; }
+      doc.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (612 - w) / 2, 28, w, h);
+      await offerDownload("Resumen_" + R.mes + ".pdf", doc.output("blob"));
+    } finally { caja.remove(); }
+  }
+
+  // ---- clientes guardados (se arman solos con tus cotizaciones) ----
+  var CLI_KEYS = {
+    privado:  { nombre: "cotizadoA", ruc: "cedulaRuc", dv: "cedulaDv", tel: "telefonos", mail: "correo" },
+    gobierno: { nombre: "entidad",   ruc: "ruc",       dv: "rucDv",    tel: "telefono",  mail: "email" }
+  };
+  function directorio(tipo){
+    var K = CLI_KEYS[tipo], m = localMap(), ents = {};
+    Object.keys(m).map(function(k){ return m[k]; })
+      .filter(function(r){ return tipoRec(r) === tipo; })
+      .sort(function(a, b){ return String(a.updatedAt).localeCompare(String(b.updatedAt)); })   // lo más reciente queda encima
+      .forEach(function(r){
+        var v = valsRec(r), nombre = String(v[K.nombre] || "").trim();
+        if(!nombre) return;
+        var rucN = String(v[K.ruc] || "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+        var key = rucN.length >= 5 ? "R:" + rucN : "N:" + normalize(nombre).replace(/\s+/g, " ");
+        var e = ents[key] || (ents[key] = { nombre: nombre, ruc: "", dv: "", direccion: "", contactos: {}, ultima: "", fecha: "" });
+        e.nombre = nombre;
+        if(v[K.ruc]) e.ruc = v[K.ruc];
+        if(v[K.dv]) e.dv = v[K.dv];
+        if(v.direccion) e.direccion = v.direccion;
+        e.ultima = numeroRec(r); e.fecha = String(r.updatedAt || "").slice(0, 10);
+        var c = String(v.contacto || "").trim();
+        if(c){
+          var ck = normalize(c).replace(/\s+/g, " ");
+          var ct = e.contactos[ck] || (e.contactos[ck] = { contacto: c });
+          ct.contacto = c;
+          if(v[K.tel]) ct.tel = v[K.tel];
+          if(v[K.mail]) ct.mail = v[K.mail];
+          if(v.whatsapp) ct.whatsapp = v.whatsapp;
+          ct.fecha = e.fecha;
+        }
+      });
+    return Object.keys(ents).map(function(k){ return ents[k]; }).sort(function(a, b){ return String(b.fecha).localeCompare(String(a.fecha)); });
+  }
+  function cerrarSugerencias(){ document.querySelectorAll(".ac").forEach(function(x){ x.remove(); }); }
+  document.addEventListener("mousedown", function(e){ if(!e.target.closest(".ac") && !(e.target.dataset && e.target.dataset.k)) cerrarSugerencias(); });
+  function mostrarSugerencias(input, items, alElegir){
+    cerrarSugerencias();
+    if(!items.length) return;
+    var box = document.createElement("div"); box.className = "ac";
+    items.forEach(function(it){
+      var o = document.createElement("div"); o.className = "o2" + (it.clase ? " " + it.clase : "");
+      o.innerHTML = it.html;
+      o.addEventListener("mousedown", function(ev){ ev.preventDefault(); cerrarSugerencias(); alElegir(it.valor); });
+      box.appendChild(o);
+    });
+    input.insertAdjacentElement("afterend", box);
+  }
+  function entidadActual(tipo){
+    var K = CLI_KEYS[tipo], v = state.values[tipo] || {}, dir = directorio(tipo);
+    var rucN = String(v[K.ruc] || "").replace(/[^0-9a-z]/gi, "").toUpperCase(), nom = normalize(String(v[K.nombre] || "").trim()).replace(/\s+/g, " ");
+    return dir.filter(function(e){
+      var er = String(e.ruc || "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+      return (rucN.length >= 5 && er === rucN) || (nom && normalize(e.nombre).replace(/\s+/g, " ") === nom);
+    })[0] || null;
+  }
+  function sugerirCliente(input, tipo){
+    var q = normalize(input.value).trim();
+    if(q.length < 3){ cerrarSugerencias(); return; }
+    var palabras = q.split(/\s+/);
+    var lista = directorio(tipo).filter(function(e){ var n = normalize(e.nombre); return palabras.every(function(p){ return n.indexOf(p) !== -1; }); });
+    var exacto = lista.length === 1 && normalize(lista[0].nombre).trim() === q;
+    if(exacto){ cerrarSugerencias(); return; }
+    var items = lista.slice(0, 6).map(function(e){
+      var nc = Object.keys(e.contactos).length;
+      return { valor: e, html: "<b>" + escapeHtml(e.nombre) + "</b><span>" + (e.ruc ? "RUC " + escapeHtml(e.ruc) + (e.dv ? " DV " + escapeHtml(e.dv) : "") + " · " : "") +
+        nc + (nc === 1 ? " contacto" : " contactos") + " · última: " + escapeHtml(e.ultima) + "</span>" };
+    });
+    if(lista.length > 6) items.push({ valor: null, clase: "mas", html: "<span>Sigue escribiendo para filtrar…</span>" });
+    mostrarSugerencias(input, items, function(e){
+      if(!e) return;
+      var K = CLI_KEYS[tipo];
+      state.values[tipo] = state.values[tipo] || {};
+      state.values[tipo][K.nombre] = e.nombre;
+      if(e.ruc){ state.values[tipo][K.ruc] = e.ruc; state.values[tipo][K.dv] = e.dv || ""; }
+      if(e.direccion) state.values[tipo].direccion = e.direccion;
+      persist(); renderAllFields();
+      var cin = document.querySelector("#camposCliente input[data-k='contacto']");
+      if(cin){ cin.focus(); sugerirContacto(cin, tipo, true); }
+    });
+  }
+  function sugerirContacto(input, tipo, todos){
+    var e = entidadActual(tipo);
+    if(!e){ cerrarSugerencias(); return; }
+    var q = todos ? "" : normalize(input.value).trim();
+    var cs = Object.keys(e.contactos).map(function(k){ return e.contactos[k]; })
+      .sort(function(a, b){ return String(b.fecha).localeCompare(String(a.fecha)); })
+      .filter(function(c){ return !q || normalize(c.contacto).indexOf(q) !== -1; });
+    if(!cs.length){ cerrarSugerencias(); return; }
+    var items = cs.slice(0, 6).map(function(c){
+      return { valor: c, html: "<b>" + escapeHtml(c.contacto) + "</b><span>" + [c.tel, c.mail].filter(Boolean).map(escapeHtml).join(" · ") + (c.fecha ? " · última vez: " + fechaCorta(c.fecha) : "") + "</span>" };
+    });
+    items.push({ valor: "nuevo", clase: "nuevo", html: "+ Contacto nuevo" });
+    mostrarSugerencias(input, items, function(c){
+      var K = CLI_KEYS[tipo];
+      state.values[tipo] = state.values[tipo] || {};
+      if(c === "nuevo"){ ["contacto", K.tel, K.mail, "whatsapp"].forEach(function(k){ state.values[tipo][k] = ""; }); }
+      else { state.values[tipo].contacto = c.contacto; state.values[tipo][K.tel] = c.tel || ""; state.values[tipo][K.mail] = c.mail || ""; state.values[tipo].whatsapp = c.whatsapp || ""; }
+      persist(); renderAllFields();
+      var cin = document.querySelector("#camposCliente input[data-k='contacto']");
+      if(cin && c === "nuevo") cin.focus();
+    });
+  }
+  // se conecta a los campos del cliente cada vez que se dibujan
+  function conectarClientes(){
+    var tipo = state.tipo === "gobierno" ? "gobierno" : "privado", K = CLI_KEYS[tipo];
+    var nom = document.querySelector("#camposCliente input[data-k='" + K.nombre + "']");
+    var con = document.querySelector("#camposCliente input[data-k='contacto']");
+    if(nom && !nom._ac){ nom._ac = 1; nom.setAttribute("autocomplete", "off"); nom.addEventListener("input", function(){ sugerirCliente(nom, tipo); }); }
+    if(con && !con._ac){
+      con._ac = 1; con.setAttribute("autocomplete", "off");
+      con.addEventListener("focus", function(){ if(!con.value) sugerirContacto(con, tipo, true); });
+      con.addEventListener("input", function(){ sugerirContacto(con, tipo, false); });
+    }
+  }
+
+  document.getElementById("btnSeg").addEventListener("click", abrirListaSeg);
+  document.getElementById("btnResumen").addEventListener("click", function(){ resumenMes = todayISO().slice(0, 7); abrirResumen(); });
+
   // ---------- init ----------
   function ponerFechaDeHoy(){
     ["privado","gobierno"].forEach(function(t){ if(!state.values[t]) state.values[t] = {}; state.values[t].fecha = todayISO(); });
@@ -2738,7 +3392,7 @@
       saveLocalMap(mLoc);
       srvCfg.migrado = true; saveSrvCfg();
     }
-    var sincronizarCot = function(){ if(navigator.onLine !== false){ Store.sync().catch(function(){}); subirPendientes(false); subirProductosPend(false); } };
+    var sincronizarCot = function(){ if(navigator.onLine !== false){ Store.sync().catch(function(){}); subirPendientes(false); subirProductosPend(false); subirSegPend(); } };
     setTimeout(sincronizarCot, 1200);
     window.addEventListener("online", sincronizarCot);
     document.addEventListener("visibilitychange", function(){ if(!document.hidden) sincronizarCot(); });
