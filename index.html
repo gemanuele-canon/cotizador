@@ -19,6 +19,7 @@
 <script src="proforma-excel.js"></script>
 <script src="html2canvas.min.js"></script>
 <script src="jspdf.umd.min.js"></script>
+<script src="pdf-lib.min.js"></script>
 <style>
   :root{
     --canon-red:#c8102e;
@@ -382,6 +383,18 @@
         <div class="field"><label>Precio Zona Libre</label><input type="number" step="0.01" id="mZona"></div>
       </div>
       <div class="field"><label>Categoría (opcional)</label><input type="text" id="mCategoria"></div>
+      <div class="field" id="mFichaBloque"><label>Ficha técnica</label>
+        <div id="mFichaActual" style="font-size:12.5px;color:var(--muted);margin-bottom:5px;"></div>
+        <select id="mFichaModo">
+          <option value="">Dejar como está</option>
+          <option value="subir">Subir PDF…</option>
+          <option value="usar">Usar la de otro producto…</option>
+          <option value="quitar">Quitar la ficha de este código</option>
+        </select>
+        <input type="file" id="mFichaArchivo" accept="application/pdf,.pdf" style="display:none;margin-top:6px;">
+        <select id="mFichaUsar" style="display:none;margin-top:6px;"></select>
+        <div id="mFichaNota" style="font-size:11.5px;color:var(--muted);margin-top:5px;">Si subes un PDF con el mismo nombre de una ficha que ya existe, se reemplaza para todos los códigos que la usan. También puedes dejar en la carpeta "Fichas técnicas" de tu Drive un PDF llamado como el código (ej. 6577C003AA.pdf).</div>
+      </div>
       <div class="actions">
         <button class="btn ghost" id="mQuitar" style="display:none;color:#b91c1c;margin-right:auto;">Quitar de agregados</button>
         <button class="btn ghost" id="mCancel">Cancelar</button>
@@ -510,7 +523,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20261230152223";
+<script>window.APP_VERSION = "20261231180937";
 (function(){
   "use strict";
 
@@ -1500,6 +1513,7 @@
 
   // ---------- catalog: add / correct a single product ----------
   var productModal = document.getElementById("productModal");
+  var productOriginal = null;   // datos del código existente que se cargó, para saber si cambió algo
   document.getElementById("btnAddProduct").addEventListener("click", function(){
     document.getElementById("mCodigo").value = "";
     document.getElementById("mDesc").value = "";
@@ -1510,12 +1524,14 @@
     document.getElementById("mDestino").textContent = modoServidor()
       ? "Se guarda en tu Drive (pestaña \"Agregados\" de la lista de precios) y aparece en todos tus equipos."
       : "Sin conexión con tu Drive: el cambio queda solo en este equipo y se pierde en la próxima sincronización.";
+    productOriginal = null;
+    prepararCampoFicha();
     productModal.classList.add("show");
     document.getElementById("mCodigo").focus();
   });
   document.getElementById("mCancel").addEventListener("click", function(){ productModal.classList.remove("show"); });
   productModal.addEventListener("mousedown", function(e){ if(e.target === productModal) productModal.classList.remove("show"); });
-  document.getElementById("mSave").addEventListener("click", function(){
+  document.getElementById("mSave").addEventListener("click", async function(){
     var codigo = document.getElementById("mCodigo").value.trim();
     var desc = document.getElementById("mDesc").value.trim();
     var panama = document.getElementById("mPanama").value;
@@ -1530,6 +1546,16 @@
       comentario: "",
       categoria: categoria
     };
+    var o = productOriginal;
+    var sinCambios = !!o && normalize(o.codigo) === normalize(codigo) && (o.desc || "") === desc && (o.categoria || "") === categoria &&
+      String(o.panama == null ? "" : o.panama) === String(nuevo.panama == null ? "" : nuevo.panama) &&
+      String(o.zonaLibre == null ? "" : o.zonaLibre) === String(nuevo.zonaLibre == null ? "" : nuevo.zonaLibre);
+    if(sinCambios && modoServidor()){
+      // solo se tocó la ficha técnica: el producto no pasa a "Agregados" (así sigue tomando el precio de la lista oficial)
+      productModal.classList.remove("show");
+      if(!(await guardarFichaDelModal(codigo, desc))) toast("No hubo cambios.");
+      return;
+    }
     if(modoServidor()){ nuevo.agregado = true; delete nuevo.comentario; }
     var items = mezclarAgregados(DATA.slice(), [nuevo]);
     setCatalog(items, Object.assign({}, catalogMeta || {}, { updatedAt: new Date().toISOString() }), true);
@@ -1538,12 +1564,14 @@
     var prod = { codigo: nuevo.codigo, desc: nuevo.desc, panama: nuevo.panama, zonaLibre: nuevo.zonaLibre, categoria: nuevo.categoria };
     encolarProducto({ op: "poner", producto: prod });
     subirProductosPend(true);
+    guardarFichaDelModal(nuevo.codigo, nuevo.desc);
   });
   // al escribir un código que ya existe, se cargan sus datos para corregirlos
   document.getElementById("mCodigo").addEventListener("change", function(){
     var ncod = normalize(this.value.trim());
     var it = DATA.find(function(x){ return normalize(x.codigo) === ncod; });
     document.getElementById("mQuitar").style.display = (it && it.agregado && modoServidor()) ? "" : "none";
+    productOriginal = it ? { codigo: it.codigo, desc: it.desc || "", panama: it.panama, zonaLibre: it.zonaLibre, categoria: it.categoria || "" } : null;
     if(!it) return;
     document.getElementById("mDesc").value = it.desc || "";
     document.getElementById("mPanama").value = it.panama == null ? "" : it.panama;
@@ -2450,6 +2478,7 @@
         rows = resCat.filas;
         var agregadosSrv = resCat.agregados || [];
         if(resCat.inventario) guardarInventario(resCat.inventario);
+        if(resCat.fichas) guardarFichasLista(resCat.fichas);
         srvCfg.catalogoOk = true; saveSrvCfg();
       } else {
         // archivo descargado / app: se lee la misma hoja por la consulta de Google
@@ -2613,35 +2642,53 @@
     var btn = this;
     var modo = waModo.value;
     var tel = telefonoWhatsApp();
-    // WhatsApp Web: siempre la MISMA pestaña (se abre aquí, con el clic, para que el navegador no la bloquee)
+    var info = fichasDeLaCotizacion();
+    var conFichas = info.usadas.length > 0;
+    // WhatsApp Web: siempre la MISMA pestaña. Sin fichas se abre ya, con el clic, para que el navegador no la bloquee;
+    // con fichas se abre al tocar "Enviar" en la ventana de fichas.
     var waTab = null;
-    if(modo === "web"){ try{ waTab = window.open("", "whatsapp_canon"); }catch(e){} }
+    if(modo === "web" && !conFichas){ try{ waTab = window.open("", "whatsapp_canon"); }catch(e){} }
     btn.disabled = true; var txtBtn = btn.textContent; btn.textContent = "Preparando PDF…";
     try{
       await autoGuardar();
-      var blob = await generarPdfBlob();
-      var fname = nombreArchivo() + ".pdf";
+      var pdfPromesa = generarPdfBlob();
+      var archivos, pdf;
+      if(conFichas){
+        pdfPromesa.catch(function(){});
+        var r = await elegirFichas(info, pdfPromesa);
+        if(!r) return;
+        if(r.error) throw r.error;
+        archivos = r.archivos; pdf = r.pdf;
+        if(modo === "web"){ try{ waTab = window.open("", "whatsapp_canon"); }catch(e){} }
+      } else {
+        pdf = await pdfPromesa;
+        archivos = [{ blob: pdf, fname: nombreArchivo() + ".pdf" }];
+      }
       var msg = mensajeCorto();
+      var nombres = archivos.map(function(x){ return x.fname; });
 
-      // 1) Compartir el archivo directo (celular, y Mac/Windows con la app de WhatsApp instalada)
+      // 1) Compartir los archivos directo (celular, y Mac/Windows con la app de WhatsApp instalada)
       if(modo === "app" && navigator.share && navigator.canShare){
-        var file = null;
-        try{ file = new File([blob], fname, { type: "application/pdf" }); }catch(e){}
+        var files = null;
+        try{ files = archivos.map(function(x){ return new File([x.blob], x.fname, { type: "application/pdf" }); }); }catch(e){}
         var puede = false;
-        try{ puede = !!file && navigator.canShare({ files: [file] }); }catch(e){}
+        try{ puede = !!files && navigator.canShare({ files: files }); }catch(e){}
         if(puede){
           try{
-            await navigator.share({ files: [file], text: msg, title: fname });
-            toast("Listo: la proforma se envió a la app que elegiste.");
-            archivarEnDrive({ pdf: blob });
+            await navigator.share({ files: files, text: msg, title: nombres[0] });
+            toast(archivos.length > 1 ? "Listo: la proforma y " + (archivos.length - 1) + " ficha(s) técnica(s) se enviaron a la app que elegiste." : "Listo: la proforma se envió a la app que elegiste.");
+            archivarEnDrive({ pdf: pdf });
             marcarEnviada();
             return;
           }catch(e){ if(e && e.name === "AbortError") return; }
         }
       }
 
-      // 2) Si no se puede adjuntar directo: se descarga el PDF y se abre el chat
-      await offerDownload(fname, blob);
+      // 2) Si no se puede adjuntar directo: se descargan los PDF y se abre el chat
+      for(var i = 0; i < archivos.length; i++){
+        await offerDownload(archivos[i].fname, archivos[i].blob);
+        if(i < archivos.length - 1) await new Promise(function(r){ setTimeout(r, 400); });
+      }
       var q = (tel ? "phone=" + tel + "&" : "") + "text=" + encodeURIComponent(msg);
       if(modo === "web"){
         var url = "https://web.whatsapp.com/send?" + q;
@@ -2651,11 +2698,13 @@
         var a = document.createElement("a"); a.href = "whatsapp://send?" + q;
         document.body.appendChild(a); a.click(); a.remove();
       }
-      toast("La proforma " + fname + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 7000);
-      archivarEnDrive({ pdf: blob });
+      toast(archivos.length > 1
+        ? "Se descargaron " + archivos.length + " PDF (" + nombres.join(", ") + "). Adjúntalos (o arrástralos) en el chat de WhatsApp que se abrió."
+        : "La proforma " + nombres[0] + " se descargó. Adjúntala (o arrástrala) en el chat de WhatsApp que se abrió.", 8000);
+      archivarEnDrive({ pdf: pdf });
       marcarEnviada();
     }catch(err){
-      if(waTab && !waTab.closed && waTab.location.href === "about:blank"){ try{ waTab.close(); }catch(e){} }
+      if(waTab && !waTab.closed){ try{ if(waTab.location.href === "about:blank") waTab.close(); }catch(e){} }
       if(err && err.cancelado) return;
       alert("No se pudo preparar el PDF: " + (err && err.message ? err.message : err));
     }finally{
@@ -3359,6 +3408,252 @@
 
   document.getElementById("btnSeg").addEventListener("click", abrirListaSeg);
   document.getElementById("btnResumen").addEventListener("click", function(){ resumenMes = todayISO().slice(0, 7); abrirResumen(); });
+
+  // =====================================================================
+  //  FICHAS TÉCNICAS
+  //  La lista de qué código usa qué ficha viene de tu Drive (pestaña "Fichas" y carpeta
+  //  "Fichas técnicas"). Cada PDF se descarga la primera vez que hace falta y queda guardado
+  //  en este equipo; solo se vuelve a bajar si cambia en Drive.
+  // =====================================================================
+  var FICHAS_KEY = "canon_fichas_v1";
+  var FICHAS = (function(){ try{ return JSON.parse(localStorage.getItem(FICHAS_KEY) || "null") || { mapa: {}, archivos: [] }; }catch(e){ return { mapa: {}, archivos: [] }; } })();
+  function guardarFichasLista(f){
+    if(!f || !f.mapa) return;
+    FICHAS = { mapa: f.mapa, archivos: f.archivos || [], fecha: new Date().toISOString() };
+    try{ localStorage.setItem(FICHAS_KEY, JSON.stringify(FICHAS)); }catch(e){}
+  }
+  function codFicha(c){ return String(c || "").trim().toUpperCase(); }
+  function archivoFicha(id){ return (FICHAS.archivos || []).find(function(a){ return a.id === id; }) || null; }
+  // la ficha del código exacto; si no tiene, la de una variante del mismo producto (mismos 8 primeros caracteres)
+  function fichaDe(codigo){
+    var c = codFicha(codigo);
+    if(!c) return null;
+    var id = FICHAS.mapa[c];
+    if(!id && c.length >= 8){
+      var pref = c.substring(0, 8);
+      var k = Object.keys(FICHAS.mapa).find(function(x){ return x.substring(0, 8) === pref; });
+      if(k) id = FICHAS.mapa[k];
+    }
+    return id ? (archivoFicha(id) || { id: id, nombre: "Ficha " + c + ".pdf" }) : null;
+  }
+
+  var CacheFichas = (function(){
+    var dbp = null;
+    function db(){
+      if(dbp) return dbp;
+      dbp = new Promise(function(res, rej){
+        var r = indexedDB.open("cotizador_fichas", 1);
+        r.onupgradeneeded = function(){ r.result.createObjectStore("pdf", { keyPath: "id" }); };
+        r.onsuccess = function(){ res(r.result); };
+        r.onerror = function(){ rej(r.error); };
+      });
+      return dbp;
+    }
+    function tx(modo, fn){
+      return db().then(function(d){ return new Promise(function(res, rej){
+        var t = d.transaction("pdf", modo), st = t.objectStore("pdf"), out;
+        var q = fn(st); if(q) q.onsuccess = function(){ out = q.result; };
+        t.oncomplete = function(){ res(out); }; t.onerror = function(){ rej(t.error); };
+      }); });
+    }
+    return {
+      leer: function(id){ return tx("readonly", function(st){ return st.get(id); }).catch(function(){ return null; }); },
+      poner: function(item){ return tx("readwrite", function(st){ return st.put(item); }).catch(function(){}); }
+    };
+  })();
+  function base64ABlob(b64, mime){
+    var bin = atob(b64), n = bin.length, u = new Uint8Array(n);
+    for(var i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
+    return new Blob([u], { type: mime || "application/pdf" });
+  }
+  async function obtenerFicha(id){
+    var info = archivoFicha(id);
+    var c = await CacheFichas.leer(id);
+    if(c && c.blob && (!info || !info.mod || c.mod === info.mod)) return { blob: c.blob, nombre: c.nombre };
+    try{
+      var j = await srvLlamar("ficha", { id: id }, 120000);
+      var blob = base64ABlob(j.base64, "application/pdf");
+      await CacheFichas.poner({ id: id, mod: j.mod, nombre: j.nombre, blob: blob });
+      return { blob: blob, nombre: j.nombre };
+    }catch(e){
+      if(c && c.blob) return { blob: c.blob, nombre: c.nombre };    // sin internet: la copia que ya había
+      throw e;
+    }
+  }
+  function nombreVisible(n){ return String(n || "").replace(/\.pdf$/i, "").replace(/[_ ]Ficha[_ ]Producto$/i, "").replace(/_/g, " "); }
+  function nombrePdf(n){ n = String(n || "Ficha técnica"); return /\.pdf$/i.test(n) ? n : n + ".pdf"; }
+
+  // ---------- campo "Ficha técnica" en Agregar o corregir un producto ----------
+  var mFicha = {
+    bloque: document.getElementById("mFichaBloque"), actual: document.getElementById("mFichaActual"),
+    modo: document.getElementById("mFichaModo"), archivo: document.getElementById("mFichaArchivo"),
+    usar: document.getElementById("mFichaUsar"), nota: document.getElementById("mFichaNota")
+  };
+  function prepararCampoFicha(){
+    mFicha.bloque.style.display = modoServidor() ? "" : "none";
+    mFicha.modo.value = ""; mFicha.archivo.value = ""; mFicha.archivo.style.display = "none"; mFicha.usar.style.display = "none";
+    mFicha.usar.innerHTML = (FICHAS.archivos || []).map(function(a){
+      return "<option value='" + escapeHtml(a.id) + "'>" + escapeHtml(a.nombre) + "</option>";
+    }).join("") || "<option value=''>(no hay fichas en tu carpeta)</option>";
+    mostrarFichaActual();
+  }
+  function mostrarFichaActual(){
+    var c = document.getElementById("mCodigo").value.trim();
+    var f = c ? fichaDe(c) : null;
+    mFicha.actual.textContent = !c ? "" : (f ? "Ficha actual: " + f.nombre + (FICHAS.mapa[codFicha(c)] ? "" : " (de una variante del mismo producto)") : "Este código no tiene ficha técnica.");
+    var q = mFicha.modo.querySelector("option[value='quitar']");
+    if(q) q.disabled = !(c && FICHAS.mapa[codFicha(c)]);
+  }
+  mFicha.modo.addEventListener("change", function(){
+    mFicha.archivo.style.display = this.value === "subir" ? "" : "none";
+    mFicha.usar.style.display = this.value === "usar" ? "" : "none";
+    if(this.value === "subir") mFicha.archivo.click();
+    if(this.value === "usar"){
+      var c = codFicha(document.getElementById("mCodigo").value), f = fichaDe(c);
+      if(f) mFicha.usar.value = f.id;
+    }
+  });
+  document.getElementById("mCodigo").addEventListener("input", mostrarFichaActual);
+  document.getElementById("mCodigo").addEventListener("change", mostrarFichaActual);
+
+  // devuelve true si hubo algo que hacer con la ficha
+  async function guardarFichaDelModal(codigo, desc){
+    var modo = mFicha.modo.value;
+    if(!modo || !modoServidor()) return false;
+    try{
+      var j;
+      if(modo === "subir"){
+        var file = mFicha.archivo.files && mFicha.archivo.files[0];
+        if(!file) return false;
+        if(!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)){ alert("La ficha técnica debe ser un archivo PDF."); return true; }
+        if(file.size > 30 * 1024 * 1024){ alert("Ese PDF pesa más de 30 MB. Súbelo directo a la carpeta \"Fichas técnicas\" de tu Drive."); return true; }
+        toast("Subiendo la ficha técnica a tu Drive…", 8000);
+        j = await srvLlamar("subirFicha", { codigo: codigo, desc: desc, nombre: file.name, base64: await blobABase64(file) }, 180000);
+        await CacheFichas.poner({ id: j.ficha.id, mod: "", nombre: j.ficha.nombre, blob: file });
+      } else if(modo === "usar"){
+        if(!mFicha.usar.value) return false;
+        j = await srvLlamar("usarFicha", { codigo: codigo, desc: desc, id: mFicha.usar.value }, 30000);
+      } else if(modo === "quitar"){
+        await srvLlamar("quitarFicha", { codigo: codigo }, 30000);
+      }
+      var lista = await srvLlamar("fichas", {}, 60000);
+      guardarFichasLista(lista.fichas);
+      toast(modo === "quitar" ? "Ficha quitada de " + codigo + "." : "Ficha técnica de " + codigo + " guardada en tu Drive: " + j.ficha.nombre, 5000);
+    }catch(e){
+      alert(e && e.code === "network"
+        ? "Sin internet: la ficha técnica no se guardó. Vuelve a intentarlo cuando tengas conexión."
+        : "No se pudo guardar la ficha técnica (" + (e && (e.message || e.code)) + ").");
+    }
+    return true;
+  }
+
+  // ---------- elegir fichas al enviar por WhatsApp ----------
+  function fichasDeLaCotizacion(){
+    var usadas = [], sin = [], vistos = {};
+    state.lines.forEach(function(l){
+      var c = codFicha(l.codigo);
+      if(!c || vistos[c]) return;
+      vistos[c] = true;
+      var f = fichaDe(c);
+      if(f){
+        var u = usadas.find(function(x){ return x.id === f.id; });
+        if(u) u.codigos.push(c); else usadas.push({ id: f.id, nombre: f.nombre, codigos: [c] });
+      } else sin.push({ codigo: c, desc: l.desc || "" });
+    });
+    return { usadas: usadas, sin: sin };
+  }
+  async function unirPdfs(blobs){
+    var PDF = window.PDFLib.PDFDocument;
+    var final = await PDF.create();
+    for(var i = 0; i < blobs.length; i++){
+      var doc = await PDF.load(await blobs[i].arrayBuffer(), { ignoreEncryption: true });
+      var pags = await final.copyPages(doc, doc.getPageIndices());
+      pags.forEach(function(p){ final.addPage(p); });
+    }
+    final.setTitle(nombreArchivo()); final.setAuthor("Canon Panamá, S.A.");
+    return new Blob([await final.save()], { type: "application/pdf" });
+  }
+  // abre la ventana de fichas; resuelve con la lista de archivos a enviar, o null si se cancela
+  function elegirFichas(info, pdfPromesa){
+    return new Promise(function(resolver){
+      var forma = (function(){ try{ return localStorage.getItem("canon_fichas_forma") === "uno" ? "uno" : "separados"; }catch(e){ return "separados"; } })();
+      var html = "<h3>Enviar por WhatsApp</h3>" +
+        "<label style='display:flex;gap:8px;align-items:center;font-weight:600;margin:8px 0'><input type='checkbox' id='fxIncluir' checked> Incluir fichas técnicas (" + info.usadas.length + ")</label>" +
+        "<div id='fxLista' style='margin-left:4px'>" + info.usadas.map(function(u, i){
+          return "<label style='display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:13.5px'><input type='checkbox' class='fxUna' data-i='" + i + "' checked>" +
+            "<span>" + escapeHtml(nombreVisible(u.nombre)) + "<br><span style='color:var(--muted);font-size:12px'>" + escapeHtml(u.codigos.join(", ")) + "</span></span></label>";
+        }).join("") + "</div>" +
+        (info.sin.length ? "<div style='background:#fff7e6;border:1px solid #f5c26b;border-radius:8px;padding:8px 10px;margin:10px 0;font-size:12.5px'>⚠ Sin ficha técnica (" + info.sin.length + "): " +
+          escapeHtml(info.sin.slice(0, 8).map(function(s){ return s.codigo + (s.desc ? " " + s.desc : ""); }).join(" · ")) + (info.sin.length > 8 ? " · y " + (info.sin.length - 8) + " más" : "") +
+          "<br><span style='color:var(--muted)'>Puedes agregarlas con “+ Producto”.</span></div>" : "") +
+        "<div id='fxForma' style='margin:10px 0;font-size:13.5px'><div style='font-weight:600;margin-bottom:4px'>¿Cómo enviarlas?</div>" +
+        "<label style='display:block;margin:3px 0'><input type='radio' name='fxForma' value='separados'" + (forma === "separados" ? " checked" : "") + "> Archivos separados (la cotización y cada ficha)</label>" +
+        "<label style='display:block;margin:3px 0'><input type='radio' name='fxForma' value='uno'" + (forma === "uno" ? " checked" : "") + "> Un solo PDF (primero la cotización, luego las fichas)</label></div>" +
+        "<div id='fxEstado' style='font-size:12.5px;color:var(--muted);min-height:18px'></div>" +
+        "<div class='actions'><button class='btn ghost' id='fxCancelar'>Cancelar</button><button class='btn wa' id='fxEnviar' disabled>Preparando…</button></div>";
+      var b = ventana(html);
+      var fondo = document.getElementById("segModal");
+      function fuera(e){ if(e.target === fondo && !terminado){ terminado = true; resolver(null); } }
+      fondo.addEventListener("mousedown", fuera);
+      var resolver0 = resolver;
+      resolver = function(x){ fondo.removeEventListener("mousedown", fuera); resolver0(x); };
+      var estado = b.querySelector("#fxEstado"), btn = b.querySelector("#fxEnviar");
+      var blobs = {}, listos = 0, fallas = [], pdf = null, unido = null, unidoClave = "", terminado = false;
+      function seleccion(){
+        if(!b.querySelector("#fxIncluir").checked) return [];
+        return Array.prototype.filter.call(b.querySelectorAll(".fxUna"), function(x){ return x.checked; })
+          .map(function(x){ return info.usadas[+x.dataset.i]; }).filter(function(u){ return blobs[u.id]; });
+      }
+      function formaElegida(){ var r = b.querySelector("input[name=fxForma]:checked"); return r ? r.value : "separados"; }
+      function refrescar(){
+        var inc = b.querySelector("#fxIncluir").checked;
+        b.querySelector("#fxLista").style.opacity = inc ? "" : ".45";
+        b.querySelector("#fxForma").style.display = inc ? "" : "none";
+        if(!pdf || listos < info.usadas.length){
+          btn.disabled = true; btn.textContent = "Preparando " + listos + "/" + info.usadas.length + "…";
+          return;
+        }
+        btn.disabled = false; btn.textContent = "💬 Enviar";
+        estado.textContent = fallas.length ? "No se pudieron descargar: " + fallas.join(", ") + ". Se enviará sin ellas." : "";
+        // el PDF unido se arma antes de tocar Enviar (el teléfono solo deja compartir justo después del toque)
+        var sel = seleccion();
+        if(inc && sel.length && formaElegida() === "uno"){
+          var clave = sel.map(function(u){ return u.id; }).join(",");
+          if(clave !== unidoClave){
+            unidoClave = clave; unido = null; btn.disabled = true; btn.textContent = "Uniendo PDF…";
+            unirPdfs([pdf].concat(sel.map(function(u){ return blobs[u.id]; }))).then(function(x){
+              if(unidoClave !== clave) return;
+              unido = x; btn.disabled = false; btn.textContent = "💬 Enviar";
+            }).catch(function(e){ unidoClave = ""; estado.textContent = "No se pudo unir el PDF: " + (e && e.message || e) + ". Elige archivos separados."; btn.disabled = false; btn.textContent = "💬 Enviar"; });
+          } else if(!unido){ btn.disabled = true; btn.textContent = "Uniendo PDF…"; }
+        }
+      }
+      b.addEventListener("change", refrescar);
+      pdfPromesa.then(function(x){ pdf = x; refrescar(); }).catch(function(e){
+        if(terminado) return;
+        terminado = true; cerrarVentana(); resolver({ error: e });
+      });
+      info.usadas.forEach(function(u){
+        obtenerFicha(u.id).then(function(r){ blobs[u.id] = r.blob; u.nombre = r.nombre || u.nombre; })
+          .catch(function(){ fallas.push(nombreVisible(u.nombre)); })
+          .finally(function(){ listos++; refrescar(); });
+      });
+      b.querySelector("#fxCancelar").addEventListener("click", function(){ terminado = true; cerrarVentana(); resolver(null); });
+      btn.addEventListener("click", function(){
+        var sel = seleccion(), forma = formaElegida(), fname = nombreArchivo() + ".pdf";
+        try{ localStorage.setItem("canon_fichas_forma", forma); }catch(e){}
+        var archivos;
+        if(!sel.length) archivos = [{ blob: pdf, fname: fname }];
+        else if(forma === "uno"){
+          if(!unido) return;
+          archivos = [{ blob: unido, fname: nombreArchivo() + " con fichas técnicas.pdf" }];
+        } else archivos = [{ blob: pdf, fname: fname }].concat(sel.map(function(u){ return { blob: blobs[u.id], fname: nombrePdf(u.nombre) }; }));
+        terminado = true; cerrarVentana();
+        resolver({ archivos: archivos, pdf: pdf });
+      });
+      refrescar();
+    });
+  }
 
   // ---------- init ----------
   function ponerFechaDeHoy(){
