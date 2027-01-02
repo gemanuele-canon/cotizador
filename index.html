@@ -523,7 +523,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20270101202822";
+<script>window.APP_VERSION = "20270101213327";
 (function(){
   "use strict";
 
@@ -2080,7 +2080,8 @@
       updatedAt: new Date().toISOString(),
       data: data,
       historial: (existing && existing.historial) || [],
-      seg: existing && existing.seg, segAt: existing && existing.segAt
+      seg: existing && existing.seg, segAt: existing && existing.segAt,
+      separadaDe: (existing && existing.separadaDe) || undefined
     };
   }
 
@@ -2160,12 +2161,12 @@
     var hist = existing.historial || [];
     hist.unshift({ rev: existing.rev || 0, savedAt: existing.updatedAt, total: existing.total, data: existing.data });
     if(hist.length > 20) hist.length = 20;
-    state.quote.rev = (existing.rev || 0) + 1;
+    state.quote.rev = revMaxFamilia(existing) + 1;
     // la revisión se emite hoy: fecha de la computadora (el mes del número la sigue)
     ["privado","gobierno"].forEach(function(t){ if(!state.values[t]) state.values[t] = {}; state.values[t].fecha = todayISO(); });
     syncNumero();
     renderAllFields();
-    var rec = buildRecord({ historial: hist });
+    var rec = buildRecord({ historial: hist, separadaDe: existing.separadaDe });
     await Store.put(rec);
     state.quote.savedJson = JSON.stringify(rec.data);
     state.quote.savedAt = rec.updatedAt;
@@ -2173,6 +2174,54 @@
     toast("Rev. " + state.quote.rev + " creada. La versión anterior quedó archivada; haz los cambios y presiona Guardar.", 5000);
   }
 
+  // La revisión más alta usada con este número, contando las que se separaron como cotizaciones aparte
+  function revMaxFamilia(rec){
+    var max = rec.rev || 0;
+    (rec.historial || []).forEach(function(h){ if((h.rev || 0) > max) max = h.rev || 0; });
+    if(typeof rec.seq === "number" && rec.numero){
+      var m = localMap();
+      Object.keys(m).forEach(function(k){
+        var o = m[k];
+        if(o && o.numero === rec.numero && o.seq === rec.seq){
+          if((o.rev || 0) > max) max = o.rev || 0;
+          (o.historial || []).forEach(function(h){ if((h.rev || 0) > max) max = h.rev || 0; });
+        }
+      });
+    }
+    return max;
+  }
+  // Convierte una revisión anterior en una cotización independiente que conserva su número (ej. G-003 Rev. 1),
+  // con su propio estado, seguimiento, venta y lugar en el resumen.
+  async function separarRevision(r, h, boton){
+    var nombre = r.numero + (h.rev ? " Rev. " + h.rev : " (original)");
+    if(!confirm("¿Separar " + nombre + " como cotización aparte?\n\nConserva su número y su contenido, y tendrá su propio estado, seguimiento y lugar en el resumen. " +
+      "Deja de aparecer en “Revisiones anteriores” de " + r.numero + (r.rev ? " Rev. " + r.rev : "") + ".")) return;
+    if(modoServidor() && navigator.onLine === false){ alert("Necesitas internet para separar la cotización."); return; }
+    if(boton){ boton.disabled = true; boton.textContent = "Separando…"; }
+    try{
+      var d = JSON.parse(JSON.stringify(h.data || {}));
+      var t = d.tipo === "gobierno" ? "gobierno" : "privado", v = (d.values && d.values[t]) || {};
+      var ahora = new Date().toISOString();
+      var nueva = {
+        id: genId(), numero: r.numero, seq: r.seq, rev: h.rev || 0, tipo: t,
+        cliente: (t === "gobierno" ? v.entidad : v.cotizadoA) || r.cliente || "",
+        total: h.total, createdAt: h.savedAt || r.createdAt || ahora, updatedAt: h.savedAt || ahora,
+        data: d, historial: [], separadaDe: r.id
+      };
+      var guardada = await Store.put(nueva);
+      if(modoServidor() && (!guardada || guardada._pend)) throw new Error("no se pudo subir a tu Drive; intenta de nuevo con internet");
+      var actual = await Store.get(r.id) || r;
+      actual = JSON.parse(JSON.stringify(actual));
+      actual.historial = (actual.historial || []).filter(function(x){ return (x.rev || 0) !== (h.rev || 0); });
+      await Store.put(actual);
+      if(state.quote.id === r.id) persist();
+      toast(nombre + " quedó como cotización aparte. Ábrela desde Mis cotizaciones para ponerle su estado.", 6000);
+      cargarLista();
+    }catch(e){
+      alert("No se pudo separar: " + (e && (e.message || e.code)));
+      if(boton){ boton.disabled = false; boton.textContent = "Separar como cotización aparte"; }
+    }
+  }
   function aplicarDatos(data, meta){
     var d = JSON.parse(JSON.stringify(data || {}));
     state.tipo = d.tipo === "gobierno" ? "gobierno" : "privado";
@@ -2278,7 +2327,7 @@
       item.innerHTML =
         '<div class="q-top"><div><div class="q-title">' + escapeHtml(r.cliente || "(sin nombre de cliente)") +
           '<span class="q-badge' + (r.tipo === "gobierno" ? " gob" : "") + '">' + (r.tipo === "gobierno" ? "Gobierno" : "Privado") + '</span></div>' +
-          '<div class="q-meta">N° ' + escapeHtml(r.numero || "PENDIENTE") + (r._pend ? ' · <span style="color:#b45309">sin subir</span>' : '') + ' · ' + (r.rev ? "Rev. " + r.rev : "Original") + ' · ' + escapeHtml(fecha) +
+          '<div class="q-meta">N° ' + escapeHtml(r.numero || "PENDIENTE") + (r._pend ? ' · <span style="color:#b45309">sin subir</span>' : '') + ' · ' + (r.rev ? "Rev. " + r.rev : "Original") + (r.separadaDe ? " (aparte)" : "") + ' · ' + escapeHtml(fecha) +
           (r.id === state.quote.id ? ' · <b>abierta ahora</b>' : '') + '</div></div>' +
         '<div class="q-total">' + fmtMoney(r.total) + '</div></div>';
       var acts = document.createElement("div"); acts.className = "q-actions";
@@ -2294,9 +2343,13 @@
             var row = document.createElement("div");
             var when = h.savedAt ? new Date(h.savedAt).toLocaleDateString("es-PA") : "";
             row.innerHTML = '<span>' + (h.rev ? "Rev. " + h.rev : "Original") + ' · ' + escapeHtml(when) + ' · ' + fmtMoney(h.total) + '</span>';
+            var bs = document.createElement("div"); bs.style.cssText = "display:flex;flex-direction:column;gap:6px;align-items:stretch";
             var b = document.createElement("button"); b.className = "btn small ghost"; b.textContent = "Usar como copia";
             b.addEventListener("click", function(){ duplicarDesde(h.data, r.numero + (h.rev ? " Rev. " + h.rev : " original")); });
-            row.appendChild(b);
+            var b2 = document.createElement("button"); b2.className = "btn small"; b2.textContent = "Separar como cotización aparte";
+            b2.addEventListener("click", function(){ separarRevision(r, h, b2); });
+            bs.appendChild(b2); bs.appendChild(b);
+            row.appendChild(bs);
             revBox.appendChild(row);
           });
           item.appendChild(revBox);
