@@ -523,7 +523,7 @@
 
 <div id="printSheet"></div>
 
-<script>window.APP_VERSION = "20261231180937";
+<script>window.APP_VERSION = "20270101202822";
 (function(){
   "use strict";
 
@@ -1827,8 +1827,18 @@
       lines: state.lines, notas: state.notas, values: state.values
     }));
   }
+  // compara sin importar el orden de los campos ni los campos vacíos (así abrir una cotización vieja no marca "cambios sin guardar")
+  function firmaDatos(x){
+    return JSON.stringify(x, function(k, v){
+      if(v === "" || v === null || v === undefined) return undefined;
+      if(v && typeof v === "object" && !Array.isArray(v)){ var o = {}; Object.keys(v).sort().forEach(function(kk){ o[kk] = v[kk]; }); return o; }
+      return v;
+    });
+  }
   function isDirty(){
-    return state.quote.savedJson === null || state.quote.savedJson !== JSON.stringify(quoteData());
+    if(state.quote.savedJson === null) return true;
+    if(state.quote.savedJson === JSON.stringify(quoteData())) return false;
+    try{ return firmaDatos(JSON.parse(state.quote.savedJson)) !== firmaDatos(quoteData()); }catch(e){ return true; }
   }
 
   // ---- almacenamiento ----
